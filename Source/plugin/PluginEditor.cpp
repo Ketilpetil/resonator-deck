@@ -19,6 +19,22 @@ juce::String noteName (double semitones)
     return juce::String (names[((m % 12) + 12) % 12]) + juce::String (m / 12 - 1);
 }
 
+// gruppeetikett for en kontroll (etter param-suffix i tooltip)
+juce::String groupOf (const juce::String& tip)
+{
+    if (tip.endsWith ("ratio") || tip.endsWith ("snapsemi") || tip.endsWith ("polinv") || tip.endsWith ("cents"))
+        return "PITCH";
+    if (tip.endsWith ("loop") || tip.endsWith ("loopsync") || tip.endsWith ("loopdiv"))
+        return "LOOP";
+    if (tip.endsWith ("bpoff") || tip.endsWith ("bpq") || tip.endsWith ("fb") || tip.endsWith ("damp"))
+        return "TONE";
+    if (tip.endsWith ("out") || tip.endsWith ("pan") || tip.endsWith ("sat"))
+        return "MIX";
+    if (tip.endsWith ("wow") || tip.endsWith ("wowrate") || tip.endsWith ("age"))
+        return "TAPE";
+    return {};
+}
+
 // Samme spolehjul som i DAW-en og i tapedeck-vst (TapeDeckView / PluginEditor)
 void drawReel (juce::Graphics& g, float cx, float cy, float r, float angle)
 {
@@ -118,10 +134,10 @@ public:
         editor.addToggle (*this, pf + "snapsemi", "SNAP", theme::amberHot);
         editor.addToggle (*this, pf + "polinv", juce::String::fromUTF8 ("\xC3\x98"), theme::brick); // Ø = fasevending per deck
         editor.addRotary (*this, pf + "cents",  "CENT");
-        editor.addRotary (*this, pf + "bpoff",  "BP x");
         editor.addRotary (*this, pf + "loop",   "LOOP");
         editor.addToggle (*this, pf + "loopsync", "SYNC", theme::amberHot);
         editor.addCombo  (*this, pf + "loopdiv");
+        editor.addRotary (*this, pf + "bpoff",  "BP x");
         editor.addRotary (*this, pf + "fb",     "FB");
         editor.addRotary (*this, pf + "damp",   "DAMP");
         editor.addRotary (*this, pf + "bpq",    "BP-Q");
@@ -223,15 +239,34 @@ public:
         g.drawText ("FB " + juce::String (fb, 2) + (fb > 0.95f ? "  !self-osc" : ""),
                     lcd.getX(), lcd.getBottom() + 1, lcd.getWidth(), 8, juce::Justification::centredLeft);
 
-        // "PITCH" over SNAP-knappen (hele teksten = PITCH SNAP)
-        for (auto* c : getChildren())
-            if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getTooltip() == pf + "snapsemi")
+        // gruppeetiketter + skillelinjer over knob-raden (PITCH | LOOP | TONE | MIX | TAPE)
+        {
+            juce::String cur;
+            int gx0 = 0, gx1 = 0;
+            auto flush = [&]
             {
-                g.setFont (monoFont (6.5f, true));
-                g.setColour (textDim);
-                g.drawText ("PITCH", b->getX() - 6, b->getY() - 9, b->getWidth() + 12, 8,
-                            juce::Justification::centred);
+                if (cur.isNotEmpty() && gx1 > gx0)
+                {
+                    g.setFont (monoFont (6.5f, true));
+                    g.setColour (textDim);
+                    g.drawText (cur, gx0, r.getY() + 1, gx1 - gx0, 8, juce::Justification::centred);
+                    g.setColour (line.withAlpha (0.7f));
+                    g.drawLine ((float) gx0 - 2.0f, (float) r.getY() + 10, (float) gx0 - 2.0f, (float) r.getBottom() - 3, 1.0f);
+                }
+            };
+            for (auto* c : getChildren())
+            {
+                const auto tip = c->getTooltip();
+                if (tip.isEmpty() || c->getX() < r.getX() + 260)
+                    continue; // venstre felt (ON/reels/LCD)
+                const auto grp = groupOf (tip);
+                if (grp.isEmpty())
+                    continue;
+                if (grp != cur) { flush(); cur = grp; gx0 = c->getX(); }
+                gx1 = c->getRight();
             }
+            flush();
+        }
 
         // LED-måler helt høyre
         drawLedMeter (g, juce::Rectangle<float> ((float) r.getRight() - 14.0f, (float) r.getY() + 6.0f, 9.0f,
@@ -274,7 +309,7 @@ public:
         const int midY = r.getY() + r.getHeight() / 2 - 9;
         for (auto& it : items)
         {
-            if (it.isKnob) { it.c->setBounds (x, r.getY(), kw, r.getHeight()); x += kw + gap; }
+            if (it.isKnob) { it.c->setBounds (x, r.getY() + 10, kw, r.getHeight() - 10); x += kw + gap; } // 10 px topp = gruppeetikett
             else           { it.c->setBounds (x, midY, it.w, 18); x += it.w + gap; }
         }
     }
