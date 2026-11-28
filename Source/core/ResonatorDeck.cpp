@@ -197,7 +197,7 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     double dMod = std::fmod (d, loopLen);
     if (dMod < 0.0) dMod += loopLen;
     // sikker avstand ut fra relativ hastighet: lesehodet skal aldri jage skrivehodet brått
-    const double xf = jmin (0.004 * sr, loopLen * 0.25);           // kryssfadesone ~4 ms
+    const double xf = jmin (0.008 * sr, loopLen * 0.3);            // kryssfadesone ~8 ms (mykere hodemøte)
     const double minD = jmin (xf + std::abs (ratio - 1.0) * 0.010 * sr, loopLen * 0.4); // +10 ms per ratio-enhet
     // ved ~1x holdes hodene på halve loopen (delaytid = looplengde/2); LFO kan modulere
     dTarget = jlimit (minD, loopLen - minD, loopLen * 0.5);
@@ -231,18 +231,15 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     const int wi = ((int) std::fmod (wPos, loopLen) + L) % L;
     buf[(size_t) wi] = writeSm;
 
-    // --- lesing med kryssfadesone ved hodemøte OG bånd-skjøte ---
-    // aMeet: lesehodet møter skrivehodet (dMod -> 0 eller L)
-    // aSplice: leseposisjonen wrapper rundt loopen (rPos -> 0 eller L) — skjøten
-    // i båndet. Begge fades mot "fresh" (input+fb), som er kontinuerlig, så ingen klikk.
-    const double xfS = jmin (0.0015 * sr, loopLen * 0.2); // kortere fade ved skjøten
-    const double aMeet = jlimit (0.0, 1.0, jmin (dMod, loopLen - dMod) / xf);
-    const double aSplice = jlimit (0.0, 1.0, jmin (rPos, loopLen - rPos) / xfS);
-    const double a = jmin (aMeet, aSplice);
+    // --- lesing ---
+    // Skrivesløyfen er glattet (writeSm) og Hermite er clampet, så loopen er
+    // kontinuerlig også over skjøten — lesingen trenger ingen fade til "fresh"
+    // (en slik fade ga en hørbar puls ved hver loop-wrap = "bølger").
+    // fbScale under tar seg av hodemøtet (hindrer Nyquist-ring ved kort d).
     const float loopRead = hermiteRead (buf, rPos, L);
-    const float read = (float) (loopRead * a + (double) fresh * (1.0 - a));
+    const float read = loopRead;
     fbPrev = read;
-    dbgDMod = dMod; dbgA = a; dbgRead = read; dbgLoopRead = loopRead; dbgFresh = fresh; dbgFbScale = fbScale;
+    dbgDMod = dMod; dbgA = 1.0; dbgRead = read; dbgLoopRead = loopRead; dbgFresh = fresh; dbgFbScale = fbScale;
     dbgRPos = rPos; dbgWPos = wPos;
 
     // --- båndpass på utgangen, stemt mot deltonefrekvensen ratio*sr/d ---
@@ -283,10 +280,16 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     peak = jmax (peak, std::fabs (y));
 
     // --- hode-avansering ---
-    // ved ~1x: hold avstanden på dTarget (delaytid); ellers fri varispeed-sveip
+    // ved ~1x: hold avstanden på dTarget (delaytid); ellers fri varispeed-sveip.
+    // Bruk SIGNERT avstand (mod L, sentrert rundt 0) — rå wPos-rPos hopper med én
+    // loop hver gang et hode wrapper, som ga et pitch-hikk per loop ("bølger").
     double adv = ratio;
     if (std::abs (ratio - 1.0) < 0.02)
-        adv += (dTarget - (wPos - rPos)) / (0.03 * sr); // myk glid, ~30 ms
+    {
+        double dSigned = dMod;
+        if (dSigned > loopLen * 0.5) dSigned -= loopLen;
+        adv += (dTarget - dSigned) / (0.03 * sr); // myk glid, ~30 ms
+    }
     wPos = std::fmod (wPos + 1.0, loopLen);
     rPos = std::fmod (rPos + adv, loopLen);
 }

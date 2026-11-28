@@ -34,7 +34,7 @@ const std::array<Preset, 8> kFactoryPresets = { {
         {
             auto d = makeDeck (ratios[i], 0.0f, 0.25f, 0.55f, 9000.0f, 4.0f, 0.5f, (i - 2) * 0.4f, 0.25f);
             p.decks[(size_t) i] = i == 0
-                ? withLfo (d, (int) LfoTarget::Volume, 0.10f, false, 0, 0.3f, (int) LfoWave::Sine)
+                ? withLfo (d, (int) LfoTarget::Volume, 0.07f, false, 0, 0.15f, (int) LfoWave::Sine)
                 : d;
         }
         return p;
@@ -106,7 +106,7 @@ const std::array<Preset, 8> kFactoryPresets = { {
         {
             auto d = makeDeck (ratios[i], 0.0f, 1.50f, 0.60f, 10000.0f, 3.0f, 0.6f, pans[i], 0.2f);
             p.decks[(size_t) i] = i < 2
-                ? withLfo (d, (int) LfoTarget::Volume, 0.05f, true, (int) LfoDiv::Q, 0.5f, (int) LfoWave::Sine, (float) i * 0.5f)
+                ? withLfo (d, (int) LfoTarget::Volume, 0.05f, true, (int) LfoDiv::Q, 0.3f, (int) LfoWave::Sine, (float) i * 0.5f)
                 : d;
         }
         return p;
@@ -120,7 +120,7 @@ const std::array<Preset, 8> kFactoryPresets = { {
         const float cents[4]  = { -5.0f, 5.0f, -5.0f, 5.0f };
         for (int i = 0; i < 4; ++i)
         {
-            auto d = makeDeck (ratios[i], cents[i], loops[i], 0.85f, 3500.0f, 4.0f, 0.55f, (i - 1.5f) * 0.55f, 0.35f);
+            auto d = makeDeck (ratios[i], cents[i], loops[i], 0.85f, 3500.0f, 4.0f, 0.55f, (i - 1.5f) * 0.55f, 0.35f, 0.08f);
             p.decks[(size_t) i] = withLfo (d, (int) LfoTarget::Volume, 0.02f, true, (int) LfoDiv::Q, 0.4f, (int) LfoWave::Sine, -1.0f);
         }
         return p;

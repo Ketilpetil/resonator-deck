@@ -60,7 +60,7 @@ struct DeckParams
     float outGain = 0.8f;    // utgangsvolum (vekt av deltonen)
     float pan = 0.0f;        // -1..1
     float age = 0.3f;        // teipalder 0..1 (hiss + demping samlet)
-    float wow = 0.15f;       // wow/flutter-dybde 0..1
+    float wow = 0.05f;       // wow/flutter-dybde 0..1 (lav default = mindre "bølger")
     float wowRate = 0.8f;    // wow/flutter-hastighet (Hz, skalerer 0.8 Hz-komponenten)
     int   lfoTarget = 0;     // LfoTarget
     float lfoRate = 0.2f;    // Hz (når sync av)

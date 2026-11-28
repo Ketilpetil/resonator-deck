@@ -192,6 +192,49 @@ int main()
         check (! hasNaN (buf), "ingen NaN i spektral test");
     }
 
+    // --- 1f. "Bølger": LFO av (depth=0) og wow=0 skal gi flat amplitude ---------
+    {
+        auto renderAndMeasure = [&] (float wow, int lfoTarget, float lfoDepth, float lfoRate) -> double
+        {
+            const double sr = 48000.0;
+            ResonatorEngine eng;
+            eng.prepare (sr, 512);
+            DeckParams t[ResonatorEngine::kMaxDecks] {};
+            t[0].on = 1.0f; t[0].ratio = 1.0f; t[0].loopSec = 0.5f; t[0].fb = 0.6f;
+            t[0].outGain = 0.8f; t[0].bpOff = 0.0f; t[0].age = 0.0f;
+            t[0].wow = wow; t[0].lfoTarget = lfoTarget; t[0].lfoDepth = lfoDepth; t[0].lfoRate = lfoRate;
+            GlobalParams g; g.mix = 1.0f; g.activeDecks = 1;
+            render (eng, sr, 4.0, t, g, buf, [] (double tt) { return (float) std::sin (2.0 * M_PI * 220.0 * tt) * 0.5f; });
+            // RMS per 100 ms-vindu etter 1 s oppvarming; mål (max-min)/mean
+            double mn = 1e9, mx = 0.0, sum = 0.0; int cnt = 0;
+            for (int w = 20; w < 40; ++w) // mål etter 2 s — resonatoren har da svingt seg inn
+            {
+                double e = 0.0;
+                for (int i = w * 4800; i < (w + 1) * 4800; ++i)
+                    e += (double) buf.getSample (0, i) * buf.getSample (0, i);
+                const double rms = std::sqrt (e / 4800.0);
+                mn = juce::jmin (mn, rms); mx = juce::jmax (mx, rms); sum += rms; ++cnt;
+            }
+            const double mean = sum / cnt;
+            if (std::getenv ("RESONATOR_DEBUG") != nullptr)
+                for (int w = 20; w < 40; w += 2)
+                {
+                    double e = 0.0;
+                    for (int i = w * 4800; i < (w + 1) * 4800; ++i)
+                        e += (double) buf.getSample (0, i) * buf.getSample (0, i);
+                    std::printf ("         w=%d rms=%.3f\n", w, std::sqrt (e / 4800.0));
+                }
+            return mean > 0.0 ? (mx - mn) / mean : 0.0;
+        };
+        const double flat = renderAndMeasure (0.0f, 0, 0.0f, 0.2f);   // wow av, LFO av
+        const double wowOn = renderAndMeasure (0.5f, 0, 0.0f, 0.2f);  // wow på
+        const double lfoOn = renderAndMeasure (0.0f, 1, 0.8f, 0.5f);   // volum-LFO på
+        std::printf ("       amplitudemodulasjon: flat=%.3f  wow=0.5: %.3f  volLFO=0.8@0.5Hz: %.3f\n",
+                     flat, wowOn, lfoOn);
+        check (flat < 0.25, "uten wow/LFO er amplituden flat (ingen bølger)");
+        check (wowOn > flat + 0.05 || lfoOn > flat + 0.05, "wow eller volum-LFO gir målbare bølger (bekrefter årsak)");
+    }
+
     // --- 2. CPU-benchmark: 8 decker @ 96 kHz ----------------------------------
     {
         const double sr = 96000.0;
