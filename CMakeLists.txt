@@ -113,3 +113,36 @@ if(RESONATOR_BUILD_TESTS)
         target_compile_options(resonator_tests PRIVATE -Wall -Wextra -O2)
     endif()
 endif()
+
+# ============================================================================
+# resonator_gui_smoke — offscreen GUI-smoke-test: lager processor + editor,
+# maler editoren til et PNG og sjekker at kontrollene faktisk tegnes
+# (f.eks. WET/DRY-fader i topp-raden) og at parametre når DSP-en.
+# ============================================================================
+option(RESONATOR_BUILD_GUI_TEST "Bygg offscreen GUI-smoke-test" ON)
+if(RESONATOR_BUILD_GUI_TEST)
+    add_executable(resonator_gui_smoke
+        tests/gui_smoke.cpp
+        Source/plugin/PluginProcessor.cpp
+        Source/plugin/PluginEditor.cpp
+        Source/plugin/PluginLookAndFeel.cpp
+        Source/core/ResonatorDeck.cpp
+        Source/core/Presets.cpp
+    )
+    target_compile_features(resonator_gui_smoke PRIVATE cxx_std_20)
+    target_include_directories(resonator_gui_smoke PRIVATE Source)
+    target_compile_definitions(resonator_gui_smoke PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1)
+    target_link_libraries(resonator_gui_smoke PRIVATE
+        juce::juce_core
+        juce::juce_audio_basics
+        juce::juce_audio_formats
+        juce::juce_audio_processors
+        juce::juce_gui_basics
+        juce::juce_gui_extra
+        juce::juce_dsp
+    )
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(resonator_gui_smoke PRIVATE -Wall -Wextra -O2)
+    endif()
+endif()

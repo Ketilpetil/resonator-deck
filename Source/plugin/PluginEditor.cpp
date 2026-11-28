@@ -392,7 +392,12 @@ ResonatorDeckEditor::ResonatorDeckEditor (ResonatorDeckAudioProcessor& p)
     globalHead.setFont (monoFont (8.0f, true));
     globalHead.setColour (juce::Label::textColourId, theme::textDim);
 
-    addFader (*this, "mix");
+    // WET/DRY-fader: bruk medlemmet direkte (ikke addFader — det ville laget en
+    // egen heap-slider som resized() ikke kjenner til)
+    addAndMakeVisible (mixS);
+    if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts->getParameter ("mix")))
+        sliderAttachments.push_back (std::make_unique<juce::SliderParameterAttachment> (*par, mixS));
+    mixS.setTooltip ("mix");
     addAndMakeVisible (mixL);
     mixL.setFont (monoFont (8.0f, true));
     mixL.setColour (juce::Label::textColourId, theme::text);
@@ -536,9 +541,9 @@ void ResonatorDeckEditor::resized()
     // globale kontroller høyre side
     globalHead.setBounds (top.getRight() - 470, top.getY() + 4, 200, 10);
     int gx = top.getRight() - 460;
-    mixS.setBounds (gx, top.getY() + 12, 22, 36);
-    mixL.setBounds (gx - 4, top.getY() + 48 - 8, 30, 8);
-    gx += 34;
+    mixS.setBounds (gx, top.getY() + 10, 26, 38);
+    mixL.setBounds (gx - 2, top.getY() + 48 - 9, 30, 8);
+    gx += 38;
     const int gw = 84;
     for (auto& c : getChildren())
     {
