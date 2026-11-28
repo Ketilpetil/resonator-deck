@@ -16,7 +16,7 @@ static const char* kDeckFloatParams[] = {
     "ratio", "cents", "loop", "fb", "damp", "bpoff", "bpq", "out", "pan", "age",
     "sat", "wow", "wowrate"
 };
-static const char* kDeckIntParams[] = { "on", "loopsync", "loopdiv" };
+static const char* kDeckIntParams[] = { "on", "loopsync", "loopdiv", "snapsemi" };
 
 // noteverdier for loop-sync (samme rekkefølge som LoopDiv i kjernen)
 static const juce::StringArray kLoopDivNames()
@@ -72,6 +72,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ResonatorDeckAudioProcessor:
         addF (p + "wowrate",  "Wow/flutter rate (Hz)", 0.1f, 8.0f, 0.8f, 0.01f);
         addB (p + "loopsync", "Loop tempo sync", false);
         addChoice (p + "loopdiv", "Loop sync division", kLoopDivNames(), 2);
+        addB (p + "snapsemi", "Pitch snap to semitones", false);
     }
 
     // globale

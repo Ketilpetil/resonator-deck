@@ -43,6 +43,14 @@ inline double loopDivBeats (LoopDiv d)
     return beats[(int) d < (int) LoopDiv::NumDivs ? (int) d : 2];
 }
 
+// Snap pitchforhold til nærmeste halvtone (12 per oktav) innen [0.25, 4]
+// (GUI: SNAP-knapp ved PITCH — av = fritt mellom halvtoner)
+inline float snapRatioToSemitone (float ratio)
+{
+    const float r = std::clamp (ratio, 0.25f, 4.0f);
+    return std::pow (2.0f, std::round (12.0f * std::log2 (r)) / 12.0f);
+}
+
 // Alle per-deck-parametre (rå målverdier — engine glatter dem klikkfritt)
 struct DeckParams
 {

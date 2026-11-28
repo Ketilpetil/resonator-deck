@@ -75,9 +75,9 @@ int main()
     countKids (*ed);
     std::printf ("       kontroller: %d sliders, %d buttons, %d combos, %d labels\n",
                  sliders, buttons, combos, labels);
-    check (sliders >= 8 * 7 + 2, "minst 7 sliders per deck + mix/morph");
+    check (sliders >= 8 * 8 + 2, "minst 8 sliders per deck (inkl PITCH) + mix/morph");
     check (combos >= 9, "preset-combo + loop-div per deck");
-    check (buttons >= 10, "A/B + deck ON/SYNC-toggles");
+    check (buttons >= 10, "A/B + deck ON/SYNC/SNAP-toggles");
 
     // alle combos skal ha minst ett valg (ikke tom nedtrekksmeny)
     int emptyCombos = 0, totalCombos = 0;
@@ -113,6 +113,20 @@ int main()
     };
     findMix (*ed);
     check (mixSliderOk, "WET/DRY-knob (mix) har synlig, ikke-tom bounds");
+
+    // PITCH-knob per deck-rad (dN_ratio) må finnes og være synlig
+    bool pitchKnobOk = false;
+    std::function<void (juce::Component&)> findPitch = [&] (juce::Component& c)
+    {
+        for (auto* ch : c.getChildren())
+        {
+            if (auto* s = dynamic_cast<juce::Slider*> (ch); s != nullptr && s->getTooltip() == "d0_ratio")
+                pitchKnobOk = pitchKnobOk || (s->getWidth() > 5 && s->getHeight() > 5 && s->isVisible());
+            findPitch (*ch);
+        }
+    };
+    findPitch (*ed);
+    check (pitchKnobOk, "PITCH-knob (d0_ratio) på deck-raden har synlig, ikke-tom bounds");
 
     // --- mal editoren til et bilde og sjekk WET/DRY-området ---
     juce::Image img (juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);

@@ -312,6 +312,24 @@ int main()
                "Górecki Canon bruker tempsynkroniserte looper (1/2, 1/1, 1/1., 2/1)");
     }
 
+    // --- 1i. Pitch-snap til halvtoner (SNAP-knapp i GUI) ------------------------
+    {
+        check (std::fabs (snapRatioToSemitone (1.0f) - 1.0f) < 1e-6f
+            && std::fabs (snapRatioToSemitone (2.0f) - 2.0f) < 1e-6f
+            && std::fabs (snapRatioToSemitone (0.5f) - 0.5f) < 1e-6f
+            && std::fabs (snapRatioToSemitone (0.25f) - 0.25f) < 1e-6f
+            && std::fabs (snapRatioToSemitone (4.0f) - 4.0f) < 1e-6f,
+               "snap: eksakte oktaver/halvtoner ved 1, 2, 0.5, 0.25, 4");
+        check (std::fabs (snapRatioToSemitone (1.059463f) - 1.059463f) < 1e-4f,
+               "snap: halvtone 2^(1/12) blir liggende");
+        const float s13 = snapRatioToSemitone (1.3f); // nærmeste: 2^(5/12)=1.33484
+        check (std::fabs (s13 - std::pow (2.0f, 5.0f / 12.0f)) < 1e-4f,
+               "snap: 1.3x -> nærmeste halvtone 2^(5/12) (~1.335)");
+        check (std::fabs (snapRatioToSemitone (4.5f) - 4.0f) < 1e-4f
+            && std::fabs (snapRatioToSemitone (0.24f) - 0.25f) < 1e-4f,
+               "snap: clampes til [0.25, 4] (ikke utenfor range)");
+    }
+
     // --- 2. CPU-benchmark: 8 decker @ 96 kHz ----------------------------------
     {
         const double sr = 96000.0;
