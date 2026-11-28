@@ -254,9 +254,16 @@ public:
                     g.drawLine ((float) gx0 - 2.0f, (float) r.getY() + 10, (float) gx0 - 2.0f, (float) r.getBottom() - 3, 1.0f);
                 }
             };
+            auto tipOf = [] (juce::Component* c) -> juce::String
+            {
+                if (auto* s = dynamic_cast<juce::Slider*> (c)) return s->getTooltip();
+                if (auto* b = dynamic_cast<juce::Button*> (c)) return b->getTooltip();
+                if (auto* cb = dynamic_cast<juce::ComboBox*> (c)) return cb->getTooltip();
+                return {};
+            };
             for (auto* c : getChildren())
             {
-                const auto tip = c->getTooltip();
+                const auto tip = tipOf (c);
                 if (tip.isEmpty() || c->getX() < r.getX() + 260)
                     continue; // venstre felt (ON/reels/LCD)
                 const auto grp = groupOf (tip);
