@@ -47,7 +47,7 @@ private:
     juce::TextButton btnA { "A" }, btnB { "B" };
     juce::Slider morphS { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label morphL { {}, "MORPH" };
-    juce::Label titleL { {}, "RESONATOR DECK" };
+    // (tittel tegnes i paint — ikke eget label, unngår dobbel-tegning)
 
     // global-seksjon
     juce::Slider mixS { juce::Slider::LinearVertical, juce::Slider::NoTextBox };

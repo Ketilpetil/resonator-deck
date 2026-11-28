@@ -77,7 +77,25 @@ int main()
                  sliders, buttons, combos, labels);
     check (sliders >= 8 * 7 + 2, "minst 7 sliders per deck + mix/morph");
     check (combos >= 9, "preset-combo + LFO-target per deck");
-    check (buttons >= 10, "A/B + deck ON-toggles");
+    check (buttons >= 10, "A/B + deck ON-toggles + wave-knapper");
+
+    // alle combos skal ha minst ett valg (ikke tom nedtrekksmeny)
+    int emptyCombos = 0, totalCombos = 0;
+    std::function<void (juce::Component&)> checkCombos = [&] (juce::Component& c)
+    {
+        for (auto* ch : c.getChildren())
+        {
+            if (auto* cb = dynamic_cast<juce::ComboBox*> (ch))
+            {
+                ++totalCombos;
+                if (cb->getNumItems() == 0) ++emptyCombos;
+            }
+            checkCombos (*ch);
+        }
+    };
+    checkCombos (*ed);
+    std::printf ("       combos: %d totalt, %d tomme\n", totalCombos, emptyCombos);
+    check (emptyCombos == 0, "alle nedtrekksmenyer har alternativer (LFO wave/div/target)");
 
     // --- probe: mix-slider må ha ikke-tom bounds ---
     bool mixSliderOk = false;
