@@ -13,7 +13,7 @@ namespace tr {
 // Parameter-id-er per deck
 //==============================================================================
 static const char* kDeckFloatParams[] = {
-    "ratio", "cents", "loop", "fb", "damp", "bpoff", "bpq", "out", "pan", "age",
+    "in", "ratio", "cents", "loop", "fb", "damp", "bpoff", "bpq", "out", "pan", "age",
     "sat", "wow", "wowrate"
 };
 static const char* kDeckIntParams[] = { "on", "loopsync", "loopdiv", "snapsemi", "polinv" };
@@ -57,6 +57,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ResonatorDeckAudioProcessor:
     {
         const auto p = deckPrefix (i);
         addB (p + "on",       "Deck " + juce::String (i + 1) + " on", i < 4);
+        addF (p + "in",       "Deck input gain", 0.0f, 2.0f, 1.0f, 0.01f);
         addF (p + "ratio",    "Pitch ratio (varispeed)", 0.25f, 4.0f, 1.0f, 0.005f, 0.4f);
         addF (p + "cents",    "Fine tune (cent)", -100.0f, 100.0f, 0.0f, 1.0f);
         addF (p + "loop",     "Loop length / delay (s)", 0.05f, 8.0f, 1.0f, 0.01f, 0.4f);
@@ -186,6 +187,7 @@ void ResonatorDeckAudioProcessor::applyParamsToEngine()
         const auto p = deckPrefix (i);
         auto& t = targets[(size_t) i];
         t.on       = eff (p + "on");
+        t.inGain   = eff (p + "in");
         t.ratio    = eff (p + "ratio");
         t.cents    = eff (p + "cents");
         // looplengde: fri (sekunder) eller tempsynkronisert (noteverdi * 60/bpm)
@@ -261,6 +263,7 @@ void ResonatorDeckAudioProcessor::loadPreset (int index)
                 par->setValueNotifyingHost (par->convertTo0to1 (v));
         };
         setF ("on", d.on);
+        setF ("in", d.inGain);
         setF ("ratio", d.ratio);
         setF ("cents", d.cents);
         setF ("loop", d.loopSec);
@@ -270,6 +273,7 @@ void ResonatorDeckAudioProcessor::loadPreset (int index)
         setF ("bpq", d.bpQ);
         setF ("out", d.outGain);
         setF ("pan", d.pan);
+        setF ("polinv", d.pol < 0.0f ? 1.0f : 0.0f);
         setF ("age", d.age);
         setF ("sat", d.sat);
         setF ("wow", d.wow);

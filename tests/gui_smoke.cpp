@@ -75,7 +75,7 @@ int main()
     countKids (*ed);
     std::printf ("       kontroller: %d sliders, %d buttons, %d combos, %d labels\n",
                  sliders, buttons, combos, labels);
-    check (sliders >= 8 * 13 + 2, "minst 13 sliders per deck (alle params på raden) + mix/morph");
+    check (sliders >= 8 * 14 + 2, "minst 14 sliders per deck (inkl IN) + mix/morph");
     check (combos >= 9, "preset-combo + loop-div per deck");
     check (buttons >= 10, "A/B + INV ALL/SAVE + deck ON/SNAP/POL/SYNC-toggles");
 

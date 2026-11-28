@@ -55,6 +55,7 @@ inline float snapRatioToSemitone (float ratio)
 struct DeckParams
 {
     float on = 1.0f;
+    float inGain = 1.0f;     // per-deck inputgain 0..2 (driver feedback-sløyfen ulikt per deck)
     float ratio = 1.0f;      // varispeed 0.25..4
     float cents = 0.0f;      // finjustering -100..100
     float loopSec = 1.0f;    // looplengde/delaytid 0.05..8 s (avstand mellom hodene ved 1x)

@@ -152,7 +152,7 @@ int main()
 
     // --- 1d. Presetter laster og er konsistente --------------------------------
     {
-        check ((int) kFactoryPresets.size() == 18, "18 factory-presetter definert (8 originale + 10 nye)");
+        check ((int) kFactoryPresets.size() == 20, "20 factory-presetter definert (18 + 2 fasevendings-presets)");
         bool allNamed = true;
         for (const auto& p : kFactoryPresets)
             allNamed = allNamed && p.name.isNotEmpty() && p.numActive >= 1 && p.numActive <= 8;
@@ -168,6 +168,12 @@ int main()
             std::printf ("\n");
             check (kFactoryPresets[7].name == juce::String::fromUTF8 ("G" "\xC3\xB3" "recki Canon"), "Gorecki-navn med riktig o-acute (UTF-8)");
         }
+        // fasevendings-presets: Anti-Phase Wash (idx 18) og Comb Garden (idx 19) har pol=-1
+        check (kFactoryPresets[18].decks[1].pol == -1.0f && kFactoryPresets[18].decks[3].pol == -1.0f
+            && kFactoryPresets[18].decks[0].pol == 1.0f,
+               "Anti-Phase Wash: deck 2 og 4 fasevendt (pol=-1), 1 og 3 ikke");
+        check (kFactoryPresets[19].decks[1].pol == -1.0f && kFactoryPresets[19].decks[3].pol == -1.0f,
+               "Comb Garden: annethvert deck fasevendt");
     }
 
     // --- 1e. Spektral sjekk: preset skal gi hørbar energi over 100 Hz ----------

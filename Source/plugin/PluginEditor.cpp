@@ -26,7 +26,7 @@ juce::String groupOf (const juce::String& tip)
         return "PITCH";
     if (tip.endsWith ("loop") || tip.endsWith ("loopsync") || tip.endsWith ("loopdiv"))
         return "LOOP";
-    if (tip.endsWith ("bpoff") || tip.endsWith ("bpq") || tip.endsWith ("fb") || tip.endsWith ("damp"))
+    if (tip.endsWith ("_in") || tip.endsWith ("bpoff") || tip.endsWith ("bpq") || tip.endsWith ("fb") || tip.endsWith ("damp"))
         return "TONE";
     if (tip.endsWith ("out") || tip.endsWith ("pan") || tip.endsWith ("sat"))
         return "MIX";
@@ -137,6 +137,7 @@ public:
         editor.addRotary (*this, pf + "loop",   "LOOP");
         editor.addToggle (*this, pf + "loopsync", "SYNC", theme::amberHot);
         editor.addCombo  (*this, pf + "loopdiv");
+        editor.addRotary (*this, pf + "in",     "IN");
         editor.addRotary (*this, pf + "bpoff",  "BP x");
         editor.addRotary (*this, pf + "fb",     "FB");
         editor.addRotary (*this, pf + "damp",   "DAMP");

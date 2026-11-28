@@ -309,7 +309,7 @@ void ResonatorEngine::processBlock (const juce::AudioBuffer<float>& in,
             if (targets[d].on < 0.5f)
                 continue;
             float l = 0.0f, r = 0.0f;
-            decks[(size_t) d].processSample (inMono, l, r, targets[d], g);
+            decks[(size_t) d].processSample (inMono * jlimit (0.0f, 2.0f, targets[d].inGain), l, r, targets[d], g);
             wetL += l;
             wetR += r;
             ++used;

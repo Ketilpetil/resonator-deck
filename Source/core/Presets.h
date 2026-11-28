@@ -17,7 +17,7 @@ struct Preset
 };
 
 // Factory-presettene (rekkefølge = GUI-velger).
-extern const std::array<Preset, 18> kFactoryPresets;
+extern const std::array<Preset, 20> kFactoryPresets;
 extern const juce::StringArray kPresetNames;
 
 // Hjelper for å bygge presets kompakt.

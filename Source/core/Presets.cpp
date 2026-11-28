@@ -11,7 +11,7 @@ static float bpFor (float ratio, float loopSec, float targetHz)
     return std::clamp (targetHz / base, 0.25f, 64.0f);
 }
 
-const std::array<Preset, 18> kFactoryPresets = { {
+const std::array<Preset, 20> kFactoryPresets = { {
     // 1. Harmonic Bloom — harmonisk serie 1..5, bløt demping, moderat gain
     [] {
         Preset p; p.name = "Harmonic Bloom"; p.numActive = 5;
@@ -185,6 +185,36 @@ const std::array<Preset, 18> kFactoryPresets = { {
         const float loops[4]  = { 0.6f, 0.85f, 1.1f, 1.4f };
         for (int i = 0; i < 4; ++i)
             p.decks[(size_t) i] = makeDeck (ratios[i], 0.0f, loops[i], 0.45f, 11000.0f, 3.0f, 0.55f, (i - 1.5f) * 0.85f, 0.2f, 0.03f, 0.1f);
+        return p;
+    }(),
+    // 19. Anti-Phase Wash — decks 2 og 4 fasevendt (Ø): samme pitch, motsatt fase
+    //     -> kamfiltrering / romlig bevegelse mellom dekkene
+    [] {
+        Preset p; p.name = "Anti-Phase Wash"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.0f, 1.0f, 2.0f };
+        const float loops[4]  = { 0.5f, 0.62f, 0.74f, 0.9f };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto d = makeDeck (ratios[i], (i - 1.5f) * 3.0f, loops[i], 0.55f, 9000.0f, 3.0f, 0.55f, (i - 1.5f) * 0.8f, 0.25f, 0.04f, 0.15f);
+            if (i == 1 || i == 3)
+                d.pol = -1.0f; // fasevendt
+            p.decks[(size_t) i] = d;
+        }
+        return p;
+    }(),
+    // 20. Comb Garden — par ved samme pitch i motsatt fase: 1x-par og 2x-par,
+    //     kort loop, høyere fb -> tydelig kamfilter-resonans
+    [] {
+        Preset p; p.name = "Comb Garden"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.0f, 2.0f, 2.0f };
+        const float loops[4]  = { 0.12f, 0.15f, 0.18f, 0.21f };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto d = makeDeck (ratios[i], (i % 2 == 0 ? 2.0f : -2.0f), loops[i], 0.70f, 7000.0f, 6.0f, 0.6f, (i - 1.5f) * 0.7f, 0.3f, 0.05f, 0.25f);
+            if (i % 2 == 1)
+                d.pol = -1.0f; // hvert par i motsatt fase
+            p.decks[(size_t) i] = d;
+        }
         return p;
     }(),
 } };
