@@ -71,6 +71,7 @@ public:
     ResonatorEngine engine;
 
     std::atomic<float> masterPeakDb { -200.0f };
+    std::atomic<bool> resetRequested { false }; // nullstill loopene ved preset-bytte (ingen gammel ringing)
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout();

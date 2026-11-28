@@ -103,7 +103,7 @@ void ResonatorDeck::reset()
     dTarget = loopLen * 0.5;
     rPos = std::fmod (wPos - dTarget, loopLen);
     if (rPos < 0.0) rPos += loopLen;
-    wowT = 0.0; fbPrev = 0.0f; lastRatio = 1.0;
+    wowT = 0.0; fbPrev = 0.0f; hissEnv = 0.0f; lastRatio = 1.0;
     writeSm = 0.0f; outSm1 = 0.0f; outSm2 = 0.0f;
     fbLp = {}; fbLpMaster = {}; outBp = {};
     peak = 0.0f;
@@ -216,9 +216,15 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
         y = outBp.process (read);
     }
 
-    // --- hiss (teipstøy) proporsjonal med alder (subtil — ikke i feedback) ---
-    if (age > 0.0f)
-        y += (float) (rnd.nextDouble() * 2.0 - 1.0) * age * 0.006f;
+    // --- hiss (teipstøy) proporsjonal med alder — IKKE i feedback, og gated på
+    //     signalnivå (input + loop) slik at det ikke ligger og suses uten input ---
+    {
+        const float level = std::fabs (in) + std::fabs (fbPrev);
+        hissEnv += (level - hissEnv) * (level > hissEnv ? 0.05f : 0.0005f); // rask attack, treg release
+        const float gate = jlimit (0.0f, 1.0f, hissEnv * 300.0f);
+        if (age > 0.0f && gate > 0.001f)
+            y += (float) (rnd.nextDouble() * 2.0 - 1.0) * age * 0.004f * gate;
+    }
 
     // --- utgang: to én-pols båndbegrensning (anti-klikk/anti-alias ved varispeed) ---
     outSm1 += (float) outA * (y - outSm1);

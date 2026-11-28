@@ -136,6 +136,7 @@ private:
     double lastRatio = 1.0;
     double wowT = 0.0;
     float fbPrev = 0.0f;         // forrige sample sin feedback (1-sample sløyfe)
+    float hissEnv = 0.0f;        // input/loop-nivå — styrer hiss-gate (ingen egenlyd i stillhet)
     float writeSm = 0.0f;        // én-pols båndbegrensning på skrivesløyfen (~10 kHz)
     double writeA = 0.3;         // koeffisient for writeSm (settes i prepare)
     float outSm1 = 0.0f, outSm2 = 0.0f; // to én-pols på utgangen (anti-alias/klikk)

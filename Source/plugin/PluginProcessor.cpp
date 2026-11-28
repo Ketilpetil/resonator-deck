@@ -137,6 +137,9 @@ void ResonatorDeckAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer
 {
     juce::ScopedNoDenormals noDenormals;
 
+    if (resetRequested.exchange (false))
+        engine.reset(); // preset byttet: tøm loopene så ikke gammel resonans ringer videre
+
     midi.clear();
 
     // host-tempo for loop-synk
@@ -291,6 +294,7 @@ void ResonatorDeckAudioProcessor::loadPreset (int index)
     juce::SpinLock::ScopedLockType lock (snapshotLock);
     if (morph <= 0.5f) { captureSnapshotLocked (snapA); snapshotAValid = true; }
     else               { captureSnapshotLocked (snapB); snapshotBValid = true; }
+    resetRequested.store (true);
 }
 
 void ResonatorDeckAudioProcessor::setCurrentProgram (int index)
@@ -332,6 +336,7 @@ void ResonatorDeckAudioProcessor::loadUserPreset (int index)
     juce::SpinLock::ScopedLockType lock (snapshotLock);
     if (morph <= 0.5f) { captureSnapshotLocked (snapA); snapshotAValid = true; }
     else               { captureSnapshotLocked (snapB); snapshotBValid = true; }
+    resetRequested.store (true);
 }
 
 const juce::String ResonatorDeckAudioProcessor::getProgramName (int index)

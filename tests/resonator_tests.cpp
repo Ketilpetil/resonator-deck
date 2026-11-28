@@ -361,6 +361,26 @@ int main()
         check (maxSum < 1e-4, "pol=-1 gir eksakt fasevendt utgang (a + (-a) ≈ 0)");
     }
 
+    // --- 1k. Ingen egenlyd i stillhet: null input + høy age/fb -> nesten stille --
+    {
+        const double sr = 48000.0;
+        ResonatorEngine eng;
+        eng.prepare (sr, 512);
+        DeckParams t[ResonatorEngine::kMaxDecks] {};
+        t[0].on = 1.0f; t[0].ratio = 1.0f; t[0].loopSec = 2.0f; t[0].fb = 0.85f; // "versting": høy fb
+        t[0].outGain = 1.0f; t[0].age = 0.8f; t[0].wow = 0.1f; t[0].dampHz = 3000.0f;
+        GlobalParams g; g.mix = 1.0f; g.activeDecks = 1;
+        render (eng, sr, 4.0, t, g, buf, [] (double) { return 0.0f; }); // helt stille input
+        double e = 0.0;
+        for (int i = 3 * 48000; i < 4 * 48000; ++i) // siste sekundet
+            e += (double) buf.getSample (0, i) * buf.getSample (0, i);
+        const double rms = std::sqrt (e / 48000.0);
+        std::printf ("       stillhet: RMS siste sekund med null input, age=0.8 fb=0.85: %.6f (%.1f dB)\n",
+                     rms, rms > 0 ? 20.0 * std::log10 (rms) : -200.0);
+        check (rms < 0.002, "ingen hørbar egenlyd uten input (hiss gated, loop ikke selv-sådd)");
+        check (! hasNaN (buf), "ingen NaN i stillhetstest");
+    }
+
     // --- 2. CPU-benchmark: 8 decker @ 96 kHz ----------------------------------
     {
         const double sr = 96000.0;
