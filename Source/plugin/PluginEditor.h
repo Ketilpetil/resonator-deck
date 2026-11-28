@@ -9,10 +9,10 @@ namespace tr {
 
 //==============================================================================
 // ResonatorDeckEditor — GUI i "Soviet wave"-stil (samme palett/typografi som
-// tapedeck-vst og Transformator): mørk varm bakgrunn, teip-rader per deck med
-// spolehjul + bånd + LCD + LED-måler, preset-velger øverst med A/B + morph,
-// og detaljvisning nederst for valgt deck. Looplengde per rad: fri eller
-// tempsynkronisert (SYNC + noteverdi). Ingen LFO i pluginen.
+// tapedeck-vst og Transformator): mørk varm bakgrunn, én teip-rad per deck med
+// ALLE parametere på raden (spolehjul + LCD + knobs + LED-måler), preset-velger
+// øverst med A/B + morph + INV ALL + SAVE (bruker-presets). Looplengde per rad:
+// fri eller tempsynkronisert (SYNC + noteverdi). Ingen LFO i pluginen.
 //==============================================================================
 class ResonatorDeckEditor : public juce::AudioProcessorEditor,
                             private juce::Timer,
@@ -32,14 +32,13 @@ public:
     juce::ComboBox& addCombo (juce::Component& parent, const juce::String& id);
     juce::Slider& addFader (juce::Component& parent, const juce::String& id);
 
-    // velg deck for detaljvisning (også brukt av gui_smoke-testen)
-    void selectDeck (int d) { selectedDeck = d; rebuildDetail(); }
+    // velg deck (amber ramme på raden; også brukt av gui_smoke-testen)
+    void selectDeck (int d) { selectedDeck = d; repaint(); }
 
     ResonatorDeckAudioProcessor& proc;
 
 private:
     class DeckRow;
-    class DetailPanel;
     static constexpr int kMaxDecks = ResonatorDeckAudioProcessor::kMaxDecks;
 
     std::unique_ptr<PluginLookAndFeel> laf;
@@ -59,9 +58,6 @@ private:
     // global-seksjon (WET/DRY er en rotary-knob sammen med IN/OUT/DAMP/DECKS)
     juce::Label  globalHead { {}, "MASTER" };
 
-    // detaljpanel (valgt deck) — bygges om ved bytte
-    std::unique_ptr<DetailPanel> detailPanel;
-    void rebuildDetail();
     friend class DeckRow;
 
     std::vector<std::unique_ptr<juce::Component>> owned;

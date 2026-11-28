@@ -11,6 +11,14 @@ juce::Font monoFont (float size, bool bold = false)
     return juce::Font ("Menlo", size, bold ? juce::Font::bold : juce::Font::plain);
 }
 
+// notename fra halvtoneforskyvning relativt A4 (1x = A4 = MIDI 69)
+juce::String noteName (double semitones)
+{
+    static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const int m = (int) std::lround (69.0 + semitones);
+    return juce::String (names[((m % 12) + 12) % 12]) + juce::String (m / 12 - 1);
+}
+
 // Samme spolehjul som i DAW-en og i tapedeck-vst (TapeDeckView / PluginEditor)
 void drawReel (juce::Graphics& g, float cx, float cy, float r, float angle)
 {
@@ -109,28 +117,32 @@ public:
         pitchSlider->addListener (this);
         editor.addToggle (*this, pf + "snapsemi", "SNAP", theme::amberHot);
         editor.addToggle (*this, pf + "polinv", "POL", theme::brick);   // fasevending per deck
+        editor.addRotary (*this, pf + "cents",  "CENT");
+        editor.addRotary (*this, pf + "bpoff",  "BP x");
         editor.addRotary (*this, pf + "loop",   "LOOP");
+        editor.addToggle (*this, pf + "loopsync", "SYNC", theme::amberHot);
+        editor.addCombo  (*this, pf + "loopdiv");
         editor.addRotary (*this, pf + "fb",     "FB");
         editor.addRotary (*this, pf + "damp",   "DAMP");
         editor.addRotary (*this, pf + "bpq",    "BP-Q");
         editor.addRotary (*this, pf + "out",    "OUT");
         editor.addRotary (*this, pf + "pan",    "PAN");
         editor.addRotary (*this, pf + "sat",    "SAT");
-        editor.addToggle (*this, pf + "loopsync", "SYNC", theme::amberHot);
-        editor.addCombo  (*this, pf + "loopdiv");
+        editor.addRotary (*this, pf + "wow",    "WOW");
+        editor.addRotary (*this, pf + "wowrate","WOW Hz");
+        editor.addRotary (*this, pf + "age",    "AGE");
     }
 
-    // SNAP på + bruker drar PITCH -> lås til nærmeste halvtone (12/oktav)
+    // SNAP på + pitch endres -> lås til nærmeste halvtone (12/oktav)
     void sliderValueChanged (juce::Slider* s) override
     {
-        if (s != pitchSlider || proc.paramBool (pf + "snapsemi") == false)
+        if (s != pitchSlider || ! proc.paramBool (pf + "snapsemi"))
             return;
-        if (! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown())
-            return; // ikke snap host-automatisering — bare bruker-drag
         auto* par = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts->getParameter (pf + "ratio"));
         if (par == nullptr)
             return;
-        const float r = par->convertFrom0to1 (par->getValue());
+        // slider har parameterens normalisable range -> getValue() er real verdi (0.25..4)
+        const float r = (float) s->getValue();
         const float snapped = snapRatioToSemitone (r);
         if (std::fabs (snapped - r) > 1e-4f)
             par->setValueNotifyingHost (par->convertTo0to1 (snapped));
@@ -200,13 +212,26 @@ public:
         const float cents = proc.param (pf + "cents");
         g.setFont (monoFont (10.5f, true));
         g.setColour (fb > 0.95f ? brick : amberHot);
-        juce::String txt = juce::String (ratio, 3) + "x "
-                         + (cents >= 0 ? "+" : "") + juce::String ((int) cents) + "c";
+        // faktisk pitch: notename + halvtoner relativt 1x (A4 ved 1x)
+        const double st = 12.0 * std::log2 (juce::jmax (1e-6, ratio));
+        juce::String txt = juce::String (ratio, 3) + "x " + noteName (st)
+                         + " " + (st >= 0 ? "+" : "") + juce::String (st, 1) + "st"
+                         + " " + (cents >= 0 ? "+" : "") + juce::String ((int) cents) + "c";
         g.drawText (txt, lcd, juce::Justification::centred);
         g.setFont (monoFont (7.0f));
         g.setColour (textDim);
         g.drawText ("FB " + juce::String (fb, 2) + (fb > 0.95f ? "  !self-osc" : ""),
                     lcd.getX(), lcd.getBottom() + 1, lcd.getWidth(), 8, juce::Justification::centredLeft);
+
+        // "PITCH" over SNAP-knappen (hele teksten = PITCH SNAP)
+        for (auto* c : getChildren())
+            if (auto* b = dynamic_cast<juce::Button*> (c); b != nullptr && b->getTooltip() == pf + "snapsemi")
+            {
+                g.setFont (monoFont (6.5f, true));
+                g.setColour (textDim);
+                g.drawText ("PITCH", b->getX() - 6, b->getY() - 9, b->getWidth() + 12, 8,
+                            juce::Justification::centred);
+            }
 
         // LED-måler helt høyre
         drawLedMeter (g, juce::Rectangle<float> ((float) r.getRight() - 14.0f, (float) r.getY() + 6.0f, 9.0f,
@@ -217,42 +242,41 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (4);
-        // samle kontrollene i opprettelsesrekkefølge
-        std::vector<Knob*> knobs;
-        juce::Button* onB = nullptr; juce::Button* snapB = nullptr; juce::Button* polB = nullptr; juce::Button* syncB = nullptr;
-        juce::ComboBox* divC = nullptr;
+        // alle kontroller på raden, i opprettelsesrekkefølge (første Button = ON i venstre felt)
+        struct Item { juce::Component* c; bool isKnob; int w; };
+        std::vector<Item> items;
+        juce::Button* onB = nullptr;
         for (auto* c : getChildren())
         {
-            if (auto* k = dynamic_cast<Knob*> (c)) knobs.push_back (k);
-            else if (auto* b = dynamic_cast<juce::Button*> (c))
+            if (auto* b = dynamic_cast<juce::Button*> (c))
             {
-                if (onB == nullptr) onB = b;
-                else if (snapB == nullptr) snapB = b;
-                else if (polB == nullptr) polB = b;
-                else syncB = b;
+                if (onB == nullptr) { onB = b; continue; }
+                const auto tip = b->getTooltip();
+                int w = 40;
+                if (tip.endsWith ("polinv")) w = 34;
+                else if (tip.endsWith ("loopsync")) w = 42;
+                items.push_back ({ b, false, w });
             }
-            else if (auto* cb = dynamic_cast<juce::ComboBox*> (c)) divC = cb;
+            else if (auto* cb = dynamic_cast<juce::ComboBox*> (c))
+                items.push_back ({ cb, false, 80 });
+            else if (auto* k = dynamic_cast<Knob*> (c))
+                items.push_back ({ k, true, 0 });
         }
         if (onB != nullptr)
             onB->setBounds (r.getX() + 4, r.getY() + 18, 26, 16); // ON i venstre felt
 
-        // rad: PITCH, SNAP, POL, LOOP, SYNC, DIV, FB, DAMP, BP-Q, OUT, PAN, SAT
         int x = r.getX() + 266;
         const int rightLim = r.getRight() - 18; // LED-måler helt høyre
-        const int syncW = 44, divW = 84, snapW = 40, polW = 36, gap = 3;
-        const int nKnobs = (int) knobs.size(); // 8
-        const int extraW = snapW + polW + syncW + divW;
-        const int kw = juce::jmax (30, (rightLim - x - extraW - (nKnobs + 4) * gap) / nKnobs);
+        const int gap = 3;
+        int nKnobs = 0, extraW = 0;
+        for (auto& it : items) { if (it.isKnob) ++nKnobs; else extraW += it.w; }
+        const int kw = juce::jmax (28, (rightLim - x - extraW - ((int) items.size()) * gap) / juce::jmax (1, nKnobs));
         const int midY = r.getY() + r.getHeight() / 2 - 9;
-        auto placeKnob = [&] (int i) { knobs[(size_t) i]->setBounds (x, r.getY(), kw, r.getHeight()); x += kw + gap; };
-        auto placeSmall = [&] (juce::Component* c, int w) { c->setBounds (x, midY, w, 18); x += w + gap; };
-        if (nKnobs >= 1) placeKnob (0);                             // PITCH
-        if (snapB != nullptr) placeSmall (snapB, snapW);            // SNAP ved PITCH
-        if (polB != nullptr)  placeSmall (polB, polW);              // POL (fasevending)
-        if (nKnobs >= 2) placeKnob (1);                             // LOOP
-        if (syncB != nullptr) placeSmall (syncB, syncW);            // SYNC rett etter LOOP
-        if (divC != nullptr)  placeSmall (divC, divW);              // DIV
-        for (int i = 2; i < nKnobs; ++i) placeKnob (i);             // FB, DAMP, BP-Q, OUT, PAN, SAT
+        for (auto& it : items)
+        {
+            if (it.isKnob) { it.c->setBounds (x, r.getY(), kw, r.getHeight()); x += kw + gap; }
+            else           { it.c->setBounds (x, midY, it.w, 18); x += it.w + gap; }
+        }
     }
 
 private:
@@ -262,123 +286,6 @@ private:
     juce::String pf;
     juce::Slider* pitchSlider = nullptr;
     float reelAngle = 0.0f;
-};
-
-//==============================================================================
-// DetailPanel — alle parametere for valgt deck (loop-sync ligger på raden).
-// Bygges om hver gang brukeren velger et annet deck.
-//==============================================================================
-class ResonatorDeckEditor::DetailPanel : public juce::Component
-{
-public:
-    DetailPanel (ResonatorDeckEditor&, ResonatorDeckAudioProcessor& p) : proc (p) {}
-    int currentDeck() const { return idx; }
-
-    void rebuild (int deck)
-    {
-        idx = deck;
-        owned.clear(); sliders.clear(); buttons.clear(); combos.clear();
-        while (getNumChildComponents() > 0)
-            removeChildComponent (getChildComponent (0));
-        const auto pf = ResonatorDeckAudioProcessor::deckPrefix (idx);
-
-        auto knob = [&] (const char* suffix, const char* label)
-        {
-            // Knob-konstruktøren lager allerede SliderParameterAttachment —
-            // en ekstra attachment på samme slider ga dobbel removeListener
-            // ved rebuild (kræsj mens man dro pitch etter rad-bytt)
-            auto k = std::make_unique<Knob> (*proc.apvts, pf + suffix, label);
-            addAndMakeVisible (*k);
-            owned.push_back (std::move (k));
-        };
-        auto combo = [&] (const char* suffix)
-        {
-            auto cb = std::make_unique<juce::ComboBox>();
-            auto* par = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts->getParameter (pf + suffix));
-            if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (par))
-                for (int i = 0; i < choice->choices.size(); ++i)
-                    cb->addItem (choice->choices[(size_t) i], i + 1);
-            combos.push_back (std::make_unique<juce::ComboBoxParameterAttachment> (*par, *cb));
-            addAndMakeVisible (*cb);
-            owned.push_back (std::move (cb));
-        };
-        auto toggle = [&] (const char* suffix, const char* text)
-        {
-            auto b = std::make_unique<juce::ToggleButton> (text);
-            auto* par = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts->getParameter (pf + suffix));
-            buttons.push_back (std::make_unique<juce::ButtonParameterAttachment> (*par, *b));
-            theme::styleToggle (*b, theme::amber);
-            addAndMakeVisible (*b);
-            owned.push_back (std::move (b));
-        };
-
-        knob ("ratio", "PITCH x"); knob ("cents", "CENT"); knob ("bpoff", "BP x");
-        knob ("wow", "WOW");      knob ("wowrate", "WOW Hz"); knob ("age", "AGE");
-        combo ("loopdiv"); toggle ("loopsync", "LOOP SYNC");
-
-        // etikett for combo
-        addAndMakeVisible (divL);  divL.setText ("LOOP DIV", juce::dontSendNotification);
-        divL.setFont (monoFont (8.0f, true));
-        divL.setColour (juce::Label::textColourId, theme::textDim);
-        divL.setJustificationType (juce::Justification::centred);
-        resized();
-        repaint();
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        using namespace theme;
-        const auto r = getLocalBounds();
-        g.setFont (monoFont (9.0f, true));
-        g.setColour (amber);
-        g.drawText ("DECK " + juce::String (idx + 1) + " — DETAIL (all params)",
-                    10, 6, 400, 12, juce::Justification::centredLeft);
-        g.setFont (monoFont (8.0f));
-        g.setColour (textDim);
-        g.drawText ("LOOP, FB, DAMP, BP-Q, OUT, PAN, SAT sit on the deck row — LOOP SYNC/DIV here too. Modulate with your DAW's LFOs.",
-                    10, 20, r.getWidth() - 20, 10, juce::Justification::centredLeft);
-    }
-
-    void resized() override
-    {
-        auto r = getLocalBounds().reduced (6);
-        r.removeFromTop (30); // tittel
-        int n = 0;
-        const int kw = 86;
-        for (auto& c : owned)
-        {
-            if (dynamic_cast<Knob*> (c.get()))
-            {
-                c->setBounds (r.getX() + (n % 9) * kw, r.getY() + (n / 9) * 62, kw - 4, 58);
-                ++n;
-            }
-        }
-        // loop-div combo + sync-toggle nederst til høyre
-        int x = r.getRight() - 240;
-        for (auto& c : owned)
-        {
-            if (auto* cb = dynamic_cast<juce::ComboBox*> (c.get()))
-            {
-                cb->setBounds (x, r.getY() + 32, 104, 18);
-                divL.setBounds (x, r.getY() + 20, 104, 10);
-                x += 110;
-            }
-            else if (dynamic_cast<juce::Button*> (c.get()))
-            {
-                c->setBounds (x, r.getY() + 32, 96, 18);
-                x += 102;
-            }
-        }
-    }
-
-private:
-    ResonatorDeckAudioProcessor& proc;
-    int idx = 0;
-    juce::Label divL { {}, "LOOP DIV" };
-    std::vector<std::unique_ptr<juce::Component>> owned;
-    std::vector<std::unique_ptr<juce::SliderParameterAttachment>> sliders;
-    std::vector<std::unique_ptr<juce::ButtonParameterAttachment>> buttons;
-    std::vector<std::unique_ptr<juce::ComboBoxParameterAttachment>> combos;
 };
 
 //==============================================================================
@@ -465,26 +372,15 @@ ResonatorDeckEditor::ResonatorDeckEditor (ResonatorDeckAudioProcessor& p)
     addRotary (*this, "masterdamp", "M-DAMP");
     addRotary (*this, "decks",      "DECKS");
 
-    // deck-rader
+    // deck-rader — alle parametere ligger på raden (ikke eget detaljpanel)
     for (int i = 0; i < kMaxDecks; ++i)
     {
         rows[(size_t) i] = std::make_unique<DeckRow> (*this, proc, i);
         addAndMakeVisible (*rows[(size_t) i]);
     }
 
-    // detaljpanel
-    detailPanel = std::make_unique<DetailPanel> (*this, proc);
-    addAndMakeVisible (*detailPanel);
-    rebuildDetail();
-
-    setSize (1200, 54 + kMaxDecks * 64 + 8 + 172);
+    setSize (1200, 54 + kMaxDecks * 64 + 8);
     startTimerHz (30);
-}
-
-void ResonatorDeckEditor::rebuildDetail()
-{
-    detailPanel->rebuild (selectedDeck);
-    resized();
 }
 
 ResonatorDeckEditor::~ResonatorDeckEditor()
@@ -508,6 +404,7 @@ juce::Button& ResonatorDeckEditor::addToggle (juce::Component& parent, const juc
                                               const juce::String& text, juce::Colour onCol)
 {
     auto b = std::make_unique<juce::ToggleButton> (text);
+    b->setTooltip (id);
     auto* p = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts->getParameter (id));
     buttonAttachments.push_back (std::make_unique<juce::ButtonParameterAttachment> (*p, *b));
     theme::styleToggle (*b, onCol);
@@ -520,6 +417,7 @@ juce::Button& ResonatorDeckEditor::addToggle (juce::Component& parent, const juc
 juce::ComboBox& ResonatorDeckEditor::addCombo (juce::Component& parent, const juce::String& id)
 {
     auto cb = std::make_unique<juce::ComboBox>();
+    cb->setTooltip (id);
     auto* p = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts->getParameter (id));
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (p))
         for (int i = 0; i < choice->choices.size(); ++i)
@@ -595,16 +493,6 @@ void ResonatorDeckEditor::paint (juce::Graphics& g)
     g.setFont (monoFont (7.0f));
     g.setColour (textDim);
     g.drawText ("OUT", top.getRight() - 26, top.getBottom() - 10, 30, 8, juce::Justification::centredRight);
-
-    // detaljpanel-bakgrunn
-    {
-        auto dr = juce::Rectangle<int> (8, 54 + kMaxDecks * 64 + 4, getWidth() - 16, 164);
-        g.setColour (panel);
-        g.fillRect (dr);
-        g.setColour (line);
-        g.drawRect (dr, 2);
-        theme::drawScrews (g, dr, line);
-    }
 }
 
 void ResonatorDeckEditor::resized()
@@ -637,21 +525,13 @@ void ResonatorDeckEditor::resized()
         }
     }
 
-    // deck-rader
+    // deck-rader — alle parametere på hver rad
     for (int i = 0; i < kMaxDecks; ++i)
         rows[(size_t) i]->setBounds (r.getX() + 8, r.getY() + 2 + i * 64, r.getWidth() - 16, 60);
-
-    // detaljpanel nederst
-    detailPanel->setBounds (r.getX() + 8, r.getY() + 8 + kMaxDecks * 64, r.getWidth() - 16, 164);
 }
 
 void ResonatorDeckEditor::timerCallback()
 {
-    // ikke bygg om detaljpanelet mens brukeren drar i en kontroll — det kan
-    // ødelegge slideren midt i en drag (kræsj ved pitch-drag etter rad-bytt)
-    if (detailPanel->currentDeck() != selectedDeck
-        && ! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown())
-        rebuildDetail();
     for (auto& row : rows)
         row->tick();
     repaint();

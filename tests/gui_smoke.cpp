@@ -57,7 +57,7 @@ int main()
     // --- editor ---
     std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
     check (ed != nullptr, "editor opprettet");
-    ed->setSize (1200, 54 + 8 * 64 + 8 + 172);
+    ed->setSize (1200, 54 + 8 * 64 + 8);
 
     // tell synlige kontroll-typer
     int sliders = 0, buttons = 0, combos = 0, labels = 0;
@@ -75,7 +75,7 @@ int main()
     countKids (*ed);
     std::printf ("       kontroller: %d sliders, %d buttons, %d combos, %d labels\n",
                  sliders, buttons, combos, labels);
-    check (sliders >= 8 * 8 + 2, "minst 8 sliders per deck (inkl PITCH) + mix/morph");
+    check (sliders >= 8 * 13 + 2, "minst 13 sliders per deck (alle params på raden) + mix/morph");
     check (combos >= 9, "preset-combo + loop-div per deck");
     check (buttons >= 10, "A/B + INV ALL/SAVE + deck ON/SNAP/POL/SYNC-toggles");
 
@@ -150,12 +150,12 @@ int main()
         paintKids (*ed);
     }
 
-    // WET/DRY-faderen ligger rundt x=740..766, y=10..48 i topp-raden (panel-farget).
-    // Sjekk at fader-sporet (inset, mørkere enn panel) faktisk er tegnet der.
+    // WET/DRY-knoben ligger nå rundt x=784..866, y=2..48 i topp-raden (panel-farget).
+    // Sjekk at knob/spor faktisk er tegnet der.
     const juce::Colour panelC (0xff2f363c);
     int trackPixels = 0;
-    for (int y = 10; y < 50; ++y)
-        for (int x = 695; x < 790; ++x)
+    for (int y = 4; y < 52; ++y)
+        for (int x = 776; x < 876; ++x)
         {
             const juce::Colour c = img.getPixelAt (x, y);
             const float lum = 0.3f * c.getFloatRed() + 0.6f * c.getFloatGreen() + 0.1f * c.getFloatBlue();
@@ -206,6 +206,38 @@ int main()
         // (vi kan ikke lese targets direkte — sjekk via param og en indirekte måling)
         check (std::fabs (p->param ("d0_loopsync") - 1.0f) < 1e-3f && p->paramInt ("d0_loopdiv") == (int) tr::LoopDiv::Q,
                "loopsync/loopdiv-parametre setter og leser tilbake");
+    }
+
+    // --- SNAP-wiring: SNAP på + ratio=1.3 via slider -> param snaps til halvtone
+    {
+        auto setF = [&] (const juce::String& id, float v)
+        {
+            if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (p->apvts->getParameter (id)))
+                par->setValueNotifyingHost (par->convertTo0to1 (v));
+        };
+        setF ("d0_snapsemi", 1.0f);
+        juce::Slider* ratioSlider = nullptr;
+        std::function<void (juce::Component&)> findRatio = [&] (juce::Component& c)
+        {
+            for (auto* ch : c.getChildren())
+            {
+                if (auto* s = dynamic_cast<juce::Slider*> (ch); s != nullptr && s->getTooltip() == "d0_ratio")
+                    ratioSlider = s;
+                findRatio (*ch);
+            }
+        };
+        findRatio (*ed);
+        check (ratioSlider != nullptr, "PITCH-slider (d0_ratio) funnet");
+        if (ratioSlider != nullptr)
+        {
+            ratioSlider->setValue (1.3, juce::sendNotificationSync); // slider = real range 0.25..4
+            const float expect = std::pow (2.0f, 5.0f / 12.0f); // 1.3 -> nærmeste halvtone ~1.335
+            std::printf ("       snap: ratio 1.3 -> %.4f (forventet ~%.4f)\n", p->param ("d0_ratio"), expect);
+            check (std::fabs (p->param ("d0_ratio") - expect) < 0.01f, "SNAP-wiring: 1.3x snaps til halvtone 2^(5/12)");
+            setF ("d0_snapsemi", 0.0f);
+            ratioSlider->setValue (1.3, juce::sendNotificationSync);
+            check (std::fabs (p->param ("d0_ratio") - 1.3f) < 0.01f, "SNAP av: 1.3x blir liggende fritt");
+        }
     }
 
     // --- bruker-presets: lagre med navn, last inn, state-roundtrip -------------

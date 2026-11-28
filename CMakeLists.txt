@@ -146,3 +146,4 @@ if(RESONATOR_BUILD_GUI_TEST)
         target_compile_options(resonator_gui_smoke PRIVATE -Wall -Wextra -O2)
     endif()
 endif()
+
