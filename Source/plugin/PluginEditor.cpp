@@ -257,6 +257,7 @@ public:
             };
             auto tipOf = [] (juce::Component* c) -> juce::String
             {
+                if (auto* k = dynamic_cast<Knob*> (c)) return k->slider.getTooltip(); // Knob pakker inn slideren
                 if (auto* s = dynamic_cast<juce::Slider*> (c)) return s->getTooltip();
                 if (auto* b = dynamic_cast<juce::Button*> (c)) return b->getTooltip();
                 if (auto* cb = dynamic_cast<juce::ComboBox*> (c)) return cb->getTooltip();
