@@ -12,11 +12,11 @@ namespace tr {
 // fanger nåværende som utgangspunkt; process() glir lineært mot mål over
 // maks 5 ms (anti-zipper), samme idé som ThreeBandEQ i tapedeck-vst.
 //==============================================================================
-static void rbjLowpass (double f, double sr, float& b0, float& b1, float& b2, float& a1, float& a2)
+static void rbjLowpass (double f, double sr, float& b0, float& b1, float& b2, float& a1, float& a2, double q = 0.7071)
 {
     const double w0 = 2.0 * M_PI * jmin (f, sr * 0.49) / sr;
     const double cw = std::cos (w0), sw = std::sin (w0);
-    const double alpha = sw / (2.0 * 0.7071);
+    const double alpha = sw / (2.0 * q);
     const double a0 = 1.0 + alpha;
     b0 = (float) ((1.0 - cw) / 2.0 / a0); b1 = (float) ((1.0 - cw) / a0); b2 = b0;
     a1 = (float) (-2.0 * cw / a0);         a2 = (float) ((1.0 - alpha) / a0);
@@ -32,9 +32,9 @@ static void rbjBandpass (double f, double sr, double q, float& b0, float& b1, fl
     a1 = (float) (-2.0 * cw / a0); a2 = (float) ((1.0 - alpha) / a0);
 }
 
-void ResonatorDeck::SmoothBiquad::setLowpass (double f, double sr)
+void ResonatorDeck::SmoothBiquad::setLowpass (double f, double sr, double q)
 {
-    rbjLowpass (f, sr, tb0, tb1, tb2, ta1, ta2);
+    rbjLowpass (f, sr, tb0, tb1, tb2, ta1, ta2, q);
 }
 
 void ResonatorDeck::SmoothBiquad::setBandpass (double f, double sr, double q)
@@ -72,6 +72,8 @@ void ResonatorDeck::prepare (double sr, int maxLoopSamples)
     maxLoop = jmax (64, maxLoopSamples);
     buf.assign ((size_t) maxLoop + 4, 0.0f);
     loopLen = (double) jmin (maxLoop, (int) (1.0 * sr)); // default 1 s loop
+    writeA = 1.0 - std::exp (-2.0 * M_PI * 10000.0 / sr);  // tape-bandbredde ~10 kHz på skriving
+    outA   = 1.0 - std::exp (-2.0 * M_PI * 0.09);         // utgang: 9 % av sr (~8.6 kHz @ 96k)
     reset();
 }
 
@@ -85,6 +87,7 @@ void ResonatorDeck::setLoopSamples (int newLen)
     const int n = jmin (newLen, (int) loopLen);
     if (n > 0)
         std::copy_n (buf.begin(), (size_t) n, nl.begin());
+    buf = std::move (nl);
     const double scale = loopLen > 0.0 ? (double) newLen / loopLen : 1.0;
     loopLen = (double) newLen;
     wPos = std::fmod (wPos * scale, loopLen);
@@ -101,6 +104,7 @@ void ResonatorDeck::reset()
     rPos = std::fmod (wPos - dTarget, loopLen);
     if (rPos < 0.0) rPos += loopLen;
     wowT = 0.0; lfoPhase = 0.0; lfoRand = 0.0f; fbPrev = 0.0f; lastRatio = 1.0;
+    writeSm = 0.0f; outSm1 = 0.0f; outSm2 = 0.0f;
     fbLp = {}; fbLpMaster = {}; outBp = {};
     peak = 0.0f;
 }
@@ -203,43 +207,67 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     // --- skriving: input + feedback (softclip = teipmetning + runaway-beskyttelse) ---
     const float fbGain = jlimit (0.0f, 0.98f, p.fb
         + (p.lfoTarget == (int) LfoTarget::Feedback ? lfoBipolar * 0.4f : 0.0f));
+    // sikkerhetsavstand brukes aktivt: når hodene nærmer seg (dMod -> 0), fades
+    // feedback ut — ellers ringer sløyfen på Nyquist ved kort loop + høy ratio
+    const float fbScale = (float) jlimit (0.0, 1.0, (dMod - xf) / jmax (1.0, minD - xf));
     const float age = jlimit (0.0f, 1.0f, p.age);
     // demping i feedback: LP ved dampHz skalert av alder + global master-demping
     const double dampHz = jlimit (40.0, sr * 0.49,
         (double) p.dampHz * (1.0 - 0.75 * age)
         * (p.lfoTarget == (int) LfoTarget::Damping ? (1.0 + (double) lfoBipolar * 0.8) : 1.0));
-    fbLp.setLowpass (dampHz, sr);
-    fbLpMaster.setLowpass (jlimit (40.0, sr * 0.49, (double) g.masterDampHz), sr);
+    // Q=0.5 i feedback-LP: ingen egenringing (Q=0.707 ringer på cutoff og skriver
+    // HF inn i loopen via feedback — hørbart som sprake ved høy ratio/kort loop)
+    fbLp.setLowpass (dampHz, sr, 0.5);
+    fbLpMaster.setLowpass (jlimit (40.0, sr * 0.49, (double) g.masterDampHz), sr, 0.5);
     const float fbFiltered = fbLpMaster.process (fbLp.process (fbPrev));
     const float satDrive = 1.0f + age * 2.5f;               // teipalder gir mer metning
-    const float fb = fbGain * std::tanh (fbFiltered * satDrive);
+    const float fb = fbGain * fbScale * std::tanh (fbFiltered * satDrive);
+    dbgFb = fb;
     const float fresh = in + fb;                             // det som skrives akkurat nå
-    const float writeVal = std::tanh (fresh * (1.0f + age * 1.5f)); // myk begrensning i sløyfen
+    // myk begrensning i sløyfen + båndbegrensning på skriving (hindrer at
+    // tanh-klipping legger HF i loopen, som leses tilbake som klikk/sprake)
+    const float clipped = std::tanh (fresh * (1.0f + age * 1.0f));
+    writeSm += (float) writeA * (clipped - writeSm);
     const int wi = ((int) std::fmod (wPos, loopLen) + L) % L;
-    buf[(size_t) wi] = writeVal;
+    buf[(size_t) wi] = writeSm;
 
-    // --- lesing med kryssfadesone ved hodemøte ---
-    const double a = jlimit (0.0, 1.0, jmin (dMod, loopLen - dMod) / xf);
+    // --- lesing med kryssfadesone ved hodemøte OG bånd-skjøte ---
+    // aMeet: lesehodet møter skrivehodet (dMod -> 0 eller L)
+    // aSplice: leseposisjonen wrapper rundt loopen (rPos -> 0 eller L) — skjøten
+    // i båndet. Begge fades mot "fresh" (input+fb), som er kontinuerlig, så ingen klikk.
+    const double xfS = jmin (0.0015 * sr, loopLen * 0.2); // kortere fade ved skjøten
+    const double aMeet = jlimit (0.0, 1.0, jmin (dMod, loopLen - dMod) / xf);
+    const double aSplice = jlimit (0.0, 1.0, jmin (rPos, loopLen - rPos) / xfS);
+    const double a = jmin (aMeet, aSplice);
     const float loopRead = hermiteRead (buf, rPos, L);
     const float read = (float) (loopRead * a + (double) fresh * (1.0 - a));
     fbPrev = read;
+    dbgDMod = dMod; dbgA = a; dbgRead = read; dbgLoopRead = loopRead; dbgFresh = fresh; dbgFbScale = fbScale;
+    dbgRPos = rPos; dbgWPos = wPos;
 
     // --- båndpass på utgangen, stemt mot deltonefrekvensen ratio*sr/d ---
     // (bpOff = 0 -> bypass, nyttig for rene delay/resonator-lyder og tester)
     float y;
     if (p.bpOff <= 0.001f)
-        y = read;
+        y = read; // båndpass bypass (bpOff = 0)
     else
     {
-        const double f0 = jlimit (30.0, sr * 0.45,
+        // båndpass stemt mot deltonefrekvensen (ratio*sr/d) x offset; ved 1x er
+        // d = L/2, så grunntone = 2*ratio/loopSec — offset løfter til hørbar partial
+        const double f0 = jlimit (40.0, sr * 0.45,
             ratio * sr / jmax (dMod, xf) * (double) p.bpOff);
         outBp.setBandpass (f0, sr, (double) jlimit (0.5f, 24.0f, p.bpQ));
         y = outBp.process (read);
     }
 
-    // --- hiss (teipstøy) proporsjonal med alder ---
+    // --- hiss (teipstøy) proporsjonal med alder (subtil — ikke i feedback) ---
     if (age > 0.0f)
-        y += (float) (rnd.nextDouble() * 2.0 - 1.0) * age * 0.015f;
+        y += (float) (rnd.nextDouble() * 2.0 - 1.0) * age * 0.006f;
+
+    // --- utgang: to én-pols båndbegrensning (anti-klikk/anti-alias ved varispeed) ---
+    outSm1 += (float) outA * (y - outSm1);
+    outSm2 += (float) outA * (outSm1 - outSm2);
+    y = outSm2;
 
     // --- utgangsgain (+ LFO-volum), equal-power pan ---
     float og = jlimit (0.0f, 1.25f, p.outGain);
@@ -319,6 +347,7 @@ void ResonatorEngine::processBlock (const juce::AudioBuffer<float>& in,
         inMono *= 0.5f * inG;
 
         float wetL = 0.0f, wetR = 0.0f;
+        int used = 0;
         for (int d = 0; d < active; ++d)
         {
             if (targets[d].on < 0.5f)
@@ -327,6 +356,15 @@ void ResonatorEngine::processBlock (const juce::AudioBuffer<float>& in,
             decks[(size_t) d].processSample (inMono, l, r, targets[d], g);
             wetL += l;
             wetR += r;
+            ++used;
+        }
+        // skaler wet-summen slik at mange aktive decker ikke klipper master-tanh
+        // (hard klipping av summen = hørbar sprake)
+        if (used > 1)
+        {
+            const float s = 1.0f / std::sqrt ((float) used);
+            wetL *= s;
+            wetR *= s;
         }
 
         // myk master-begrensning (hindrer hard selvsving)

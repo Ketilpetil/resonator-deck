@@ -107,11 +107,6 @@ int main()
         // analyser andre sveip (etter at loopen er fylt): samples 26000..47000
         const double zcOut = countZeroCrossings (buf, 0, 26000, 21000) / (21000.0 / 48000.0) / 2.0;
         std::printf ("       pitch: in 220 Hz, ut målt ~%.1f Hz\n", zcOut);
-        if (std::getenv ("RESONATOR_DEBUG") != nullptr)
-            for (int w = 0; w < 30; ++w)
-                std::printf ("         vindu %2d (%.2fs): ~%.0f Hz  max=%.3f\n", w, w * 0.1,
-                             countZeroCrossings (buf, 0, w * 4800, 4800) / 0.2,
-                             maxAbs (buf, w * 4800, 4800));
         check (std::fabs (zcOut - 440.0) < 40.0, "varispeed ratio 2 gir ~2x frekvens (440 Hz)");
         check (! hasNaN (buf), "ingen NaN ved ratio 2");
     }
@@ -143,11 +138,14 @@ int main()
         }
         GlobalParams g; g.mix = 1.0f; g.activeDecks = 8;
         render (eng, 96000.0, 2.0, t, g, buf, [] (double tt) { return (float) std::sin (2.0 * M_PI * 330.0 * tt) * 0.4f; });
-        float maxJump = 0.0f;
+        float maxJump = 0.0f; int maxAt = 0;
         for (int c = 0; c < 2; ++c)
             for (int i = 1; i < buf.getNumSamples(); ++i)
-                maxJump = juce::jmax (maxJump, std::fabs (buf.getSample (c, i) - buf.getSample (c, i - 1)));
-        std::printf ("       max sample-til-sample-hopp ved ratio 4x8 decks: %.3f\n", maxJump);
+            {
+                const float j = std::fabs (buf.getSample (c, i) - buf.getSample (c, i - 1));
+                if (j > maxJump) { maxJump = j; maxAt = i; }
+            }
+        std::printf ("       max sample-til-sample-hopp ved ratio 4x8 decks: %.3f (ved sample %d)\n", maxJump, maxAt);
         check (maxJump < 0.9f, "kryssfadesone gir klikkfri hodemøte (max hopp < 0.9)");
         check (! hasNaN (buf), "ingen NaN ved 8 decker ratio 4");
     }
@@ -163,6 +161,35 @@ int main()
         const auto& gcanon = kFactoryPresets[7];
         check (std::fabs (gcanon.decks[0].loopSec - 1.0f) < 1e-3 && std::fabs (gcanon.decks[3].loopSec - 4.0f) < 1e-3,
                "Górecki Canon har looplengder 1..4 s");
+    }
+
+    // --- 1e. Spektral sjekk: preset skal gi hørbar energi over 100 Hz ----------
+    {
+        const double sr = 48000.0;
+        ResonatorEngine eng;
+        eng.prepare (sr, 512);
+        const auto& preset = kFactoryPresets[0]; // Harmonic Bloom
+        DeckParams t[ResonatorEngine::kMaxDecks];
+        for (int i = 0; i < ResonatorEngine::kMaxDecks; ++i)
+            t[i] = preset.decks[(size_t) i];
+        GlobalParams g; g.mix = 1.0f; g.activeDecks = preset.numActive; g.bpm = 120.0;
+        render (eng, sr, 3.0, t, g, buf, [] (double tt) { return (float) std::sin (2.0 * M_PI * 220.0 * tt) * 0.5f; });
+        // enkel 1-pols høypass ved 100 Hz, mål energiforhold over/under
+        double eTot = 0.0, eHi = 0.0;
+        float lp = 0.0f;
+        const float a = (float) std::exp (-2.0 * M_PI * 100.0 / sr);
+        for (int i = 48000; i < buf.getNumSamples(); ++i) // hopp over oppstart
+        {
+            const float x = buf.getSample (0, i);
+            lp = a * lp + (1.0f - a) * x;
+            const float hp = x - lp;
+            eTot += (double) x * x;
+            eHi += (double) hp * hp;
+        }
+        const double frac = eTot > 0.0 ? eHi / eTot : 0.0;
+        std::printf ("       spektrum: %.0f %% av energien over 100 Hz (Harmonic Bloom, 220 Hz inn)\n", frac * 100.0);
+        check (frac > 0.5, "preset gir mest hørbar energi over 100 Hz (ikke bare sub/sprake)");
+        check (! hasNaN (buf), "ingen NaN i spektral test");
     }
 
     // --- 2. CPU-benchmark: 8 decker @ 96 kHz ----------------------------------

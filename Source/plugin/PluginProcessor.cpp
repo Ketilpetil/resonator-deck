@@ -55,8 +55,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ResonatorDeckAudioProcessor:
         addF (p + "loop",     "Loop length / delay (s)", 0.05f, 8.0f, 1.0f, 0.01f, 0.4f);
         addF (p + "fb",       "Feedback (resonance)", 0.0f, 0.98f, 0.5f, 0.005f);
         addF (p + "damp",     "Damping lowpass (Hz)", 200.0f, 18000.0f, 8000.0f, 10.0f, 0.35f);
-        addF (p + "bpoff",    "Bandpass offset x partial (0=bypass)", 0.0f, 2.0f, 1.0f, 0.01f);
-        addF (p + "bpq",      "Bandpass Q", 0.5f, 20.0f, 4.0f, 0.05f);
+        addF (p + "bpoff",    "Bandpass offset x partial (0=bypass)", 0.0f, 64.0f, 0.0f, 0.01f);
+        addF (p + "bpq",      "Bandpass Q", 0.5f, 24.0f, 2.5f, 0.05f);
         addF (p + "out",      "Deck output", 0.0f, 1.25f, 0.8f, 0.01f);
         addF (p + "pan",      "Deck pan", -1.0f, 1.0f, 0.0f, 0.01f);
         addF (p + "age",      "Tape age (hiss+damping)", 0.0f, 1.0f, 0.3f, 0.01f);
@@ -73,7 +73,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ResonatorDeckAudioProcessor:
     }
 
     // globale
-    addF ("mix",         "Mix (dry/wet)", 0.0f, 1.0f, 1.0f, 0.01f);
+    addF ("mix",         "Wet/dry mix", 0.0f, 1.0f, 1.0f, 0.01f);
     addF ("ingain",      "Input gain (dB)", -60.0f, 12.0f, 0.0f, 0.5f);
     addF ("outgain",     "Output gain (dB)", -60.0f, 12.0f, 0.0f, 0.5f);
     addF ("masterdamp",  "Master feedback lowpass (Hz)", 500.0f, 18000.0f, 16000.0f, 10.0f, 0.35f);
@@ -164,9 +164,12 @@ void ResonatorDeckAudioProcessor::applyParamsToEngine()
 {
     const float morph = jlimit (0.0f, 1.0f, param ("morph"));
 
+    // A/B-snapshots leses på lydtråden — lås mot meldningstråden (store/last/setState)
+    juce::SpinLock::ScopedLockType lock (snapshotLock);
+
     // hvis morph står stille i 0 eller 1, er aktiv snapshot = APVTS (knobs redigerer denne)
-    if (morph <= 0.0f && snapshotAValid)      captureSnapshot (snapA);
-    else if (morph >= 1.0f && snapshotBValid) captureSnapshot (snapB);
+    if (morph <= 0.0f && snapshotAValid)      captureSnapshotLocked (snapA);
+    else if (morph >= 1.0f && snapshotBValid) captureSnapshotLocked (snapB);
 
     auto eff = [&] (const juce::String& id) -> float
     {
@@ -214,6 +217,12 @@ void ResonatorDeckAudioProcessor::applyParamsToEngine()
 
 //==============================================================================
 void ResonatorDeckAudioProcessor::captureSnapshot (std::map<juce::String, float>& snap)
+{
+    juce::SpinLock::ScopedLockType lock (snapshotLock);
+    captureSnapshotLocked (snap);
+}
+
+void ResonatorDeckAudioProcessor::captureSnapshotLocked (std::map<juce::String, float>& snap)
 {
     snap.clear();
     for (const auto& id : allParamIds)
@@ -277,8 +286,9 @@ void ResonatorDeckAudioProcessor::loadPreset (int index)
 
     // oppdater aktiv snapshot slik at A/B-morph starter fra presetten
     const float morph = param ("morph");
-    if (morph <= 0.5f) { captureSnapshot (snapA); snapshotAValid = true; }
-    else               { captureSnapshot (snapB); snapshotBValid = true; }
+    juce::SpinLock::ScopedLockType lock (snapshotLock);
+    if (morph <= 0.5f) { captureSnapshotLocked (snapA); snapshotAValid = true; }
+    else               { captureSnapshotLocked (snapB); snapshotBValid = true; }
 }
 
 void ResonatorDeckAudioProcessor::setCurrentProgram (int index)
@@ -335,6 +345,7 @@ void ResonatorDeckAudioProcessor::setStateInformation (const void* data, int siz
                 for (int i = 0; i < t.getNumProperties(); ++i)
                     m[t.getPropertyName (i).toString()] = (float) t.getProperty (t.getPropertyName (i));
             };
+            juce::SpinLock::ScopedLockType lock (snapshotLock);
             if (snaps.getNumChildren() > 0) load (snaps.getChild (0), snapA);
             if (snaps.getNumChildren() > 1) load (snaps.getChild (1), snapB);
             snapshotAValid = (bool) snaps.getProperty ("aValid", false);

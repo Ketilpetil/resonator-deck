@@ -1,6 +1,15 @@
 #include "Presets.h"
+#include <algorithm>
 
 namespace tr {
+
+// BP-offset som plasserer båndpasset ved targetHz gitt deckens grunntone
+// (ved 1x er hodavstanden L/2, så grunntone = 2*ratio/loopSec Hz).
+static float bpFor (float ratio, float loopSec, float targetHz)
+{
+    const float base = 2.0f * ratio / std::max (0.05f, loopSec);
+    return std::clamp (targetHz / base, 0.25f, 64.0f);
+}
 
 // LFO-hjelpere for presettene (holder det til 1-2 modulasjonsmål per preset)
 static DeckParams withLfo (DeckParams d, int target, float rate, bool sync, int div,
@@ -34,9 +43,11 @@ const std::array<Preset, 8> kFactoryPresets = { {
     [] {
         Preset p; p.name = "Bell Plate"; p.numActive = 4;
         const float ratios[4] = { 1.0f, 2.76f, 5.40f, 8.93f };
+        const float targets[4] = { 1800.0f, 3200.0f, 5000.0f, 7000.0f }; // metalliske partialer
         for (int i = 0; i < 4; ++i)
         {
             auto d = makeDeck (ratios[i], 0.0f, 0.15f, 0.70f, 4000.0f, 12.0f, 0.55f, (i - 1.5f) * 0.5f, 0.45f);
+            d.bpOff = bpFor (ratios[i], 0.15f, targets[i]);
             p.decks[(size_t) i] = i == 1
                 ? withLfo (d, (int) LfoTarget::Pitch, 0.07f, false, 0, 0.25f, (int) LfoWave::Sine)
                 : d;
@@ -64,11 +75,11 @@ const std::array<Preset, 8> kFactoryPresets = { {
     [] {
         Preset p; p.name = "Vowel"; p.numActive = 4;
         const float ratios[4] = { 1.0f, 2.9f, 4.2f, 6.1f };
-        const float bpOff[4]  = { 1.0f, 1.0f, 1.0f, 1.0f };
+        const float formants[4] = { 730.0f, 1090.0f, 2440.0f, 3300.0f }; // formantregioner ("ah")
         for (int i = 0; i < 4; ++i)
         {
             auto d = makeDeck (ratios[i], 0.0f, 0.30f, 0.60f, 3000.0f, 1.5f, 0.6f, (i - 1.5f) * 0.5f, 0.3f);
-            d.bpOff = bpOff[i];
+            d.bpOff = bpFor (ratios[i], 0.30f, formants[i]);
             p.decks[(size_t) i] = i == 2
                 ? withLfo (d, (int) LfoTarget::Damping, 0.13f, false, 0, 0.35f, (int) LfoWave::Triangle)
                 : d;

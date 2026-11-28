@@ -67,11 +67,13 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout();
     void applyParamsToEngine();            // per blokk: APVTS (+morph) -> engine targets
-    void captureSnapshot (std::map<juce::String, float>& snap);
+    void captureSnapshot (std::map<juce::String, float>& snap); // låser selv
+    void captureSnapshotLocked (std::map<juce::String, float>& snap); // kaller må holde låsen
     void readSnapshot (const std::map<juce::String, float>& snap, const juce::String& id, float& out) const;
 
     std::array<DeckParams, (size_t) kMaxDecks> targets {};
     GlobalParams globals {};
+    juce::SpinLock snapshotLock;           // beskytter snapA/snapB mot lydtråden
     std::map<juce::String, float> snapA, snapB;
     std::vector<juce::String> allParamIds;
 

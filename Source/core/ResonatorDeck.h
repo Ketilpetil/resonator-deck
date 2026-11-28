@@ -55,7 +55,7 @@ struct DeckParams
     float loopSec = 1.0f;    // looplengde/delaytid 0.05..8 s (avstand mellom hodene ved 1x)
     float fb = 0.5f;         // feedback-gain 0..0.98 (GUI advarer over ~0.95)
     float dampHz = 8000.0f;  // lavpass i feedback-sløyen
-    float bpOff = 1.0f;      // båndpass-forskyvning fra deltonefrekvens 0.5..2
+    float bpOff = 0.0f;      // båndpass-forskyvning fra deltonefrekvens (0 = bypass)
     float bpQ = 4.0f;        // båndpass-Q
     float outGain = 0.8f;    // utgangsvolum (vekt av deltonen)
     float pan = 0.0f;        // -1..1
@@ -105,12 +105,16 @@ public:
     std::atomic<float> outPeakDb { -200.0f }; // for nivåmåler i GUI
     double readSpeed() const noexcept { return lastRatio; } // for GUI (spolehjul)
     double tapePhase() const noexcept;  // 0..1 — lesehodets posisjon i loopen (GUI)
+    // diagnostikk (leses av tester)
+    double dbgDMod = 0.0, dbgA = 0.0, dbgFb = 0.0, dbgRead = 0.0, dbgLoopRead = 0.0;
+    double dbgRPos = 0.0, dbgWPos = 0.0, dbgFresh = 0.0, dbgFbScale = 0.0;
+    const std::vector<float>& debugBuf() const { return buf; }
 
 private:
     // glidende biquad (RBJ) — mål-koeffisienter settes per blokk, glides per sample
     struct SmoothBiquad
     {
-        void setLowpass (double f, double sr);
+        void setLowpass (double f, double sr, double q = 0.7071);
         void setBandpass (double f, double sr, double q);
         void beginBlock (int blockLen, double sr); // fanger nåværende som "fra"-koeff
         float process (float x);                    // glir mot mål innen blokken
@@ -131,6 +135,10 @@ private:
     double wowT = 0.0, lfoPhase = 0.0;
     float lfoRand = 0.0f;
     float fbPrev = 0.0f;         // forrige sample sin feedback (1-sample sløyfe)
+    float writeSm = 0.0f;        // én-pols båndbegrensning på skrivesløyfen (~10 kHz)
+    double writeA = 0.3;         // koeffisient for writeSm (settes i prepare)
+    float outSm1 = 0.0f, outSm2 = 0.0f; // to én-pols på utgangen (anti-alias/klikk)
+    double outA = 0.4;           // koeffisient for outSm (settes i prepare)
     float peak = 0.0f;
     juce::Random rnd;
     SmoothBiquad fbLp;           // demping i feedback
@@ -171,6 +179,9 @@ private:
 // Hjelpere (også brukt av tester)
 //==============================================================================
 // Kubisk Hermite-interpolering i sirkulær buffer.
+// Resultatet clampes til min/max av de 4 punktene — hindrer overshoot ved
+// diskontinuiteter (f.eks. bånd-skjøten), som ellers går inn i feedback og
+// blir liggende som HF-sprake i loopen.
 inline float hermiteRead (const std::vector<float>& b, double pos, int L) noexcept
 {
     double p = std::fmod (pos, (double) L);
@@ -183,7 +194,10 @@ inline float hermiteRead (const std::vector<float>& b, double pos, int L) noexce
     const float c1 = 0.5f * (y2 - y0);
     const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
     const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
-    return ((c3 * (float) f + c2) * (float) f + c1) * (float) f + c0;
+    const float y = ((c3 * (float) f + c2) * (float) f + c1) * (float) f + c0;
+    const float lo = std::min (std::min (y0, y1), std::min (y2, y3));
+    const float hi = std::max (std::max (y0, y1), std::max (y2, y3));
+    return std::min (std::max (y, lo), hi);
 }
 
 } // namespace tr

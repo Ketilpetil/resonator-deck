@@ -51,7 +51,7 @@ private:
 
     // global-seksjon
     juce::Slider mixS { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
-    juce::Label  mixL { {}, "MIX" };
+    juce::Label  mixL { {}, "WET/DRY" };
     juce::Label  globalHead { {}, "MASTER" };
 
     // detaljpanel (valgt deck) — bygges om ved bytte
