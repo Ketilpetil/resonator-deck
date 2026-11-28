@@ -220,13 +220,14 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     fbLp.setLowpass (dampHz, sr, 0.5);
     fbLpMaster.setLowpass (jlimit (40.0, sr * 0.49, (double) g.masterDampHz), sr, 0.5);
     const float fbFiltered = fbLpMaster.process (fbLp.process (fbPrev));
-    const float satDrive = 1.0f + age * 2.5f;               // teipalder gir mer metning
+    const float sat = jlimit (0.0f, 1.0f, p.sat);
+    const float satDrive = 1.0f + age * 2.5f + sat * 4.0f;   // alder + SAT-knob gir metning
     const float fb = fbGain * fbScale * std::tanh (fbFiltered * satDrive);
     dbgFb = fb;
     const float fresh = in + fb;                             // det som skrives akkurat nå
     // myk begrensning i sløyfen + båndbegrensning på skriving (hindrer at
     // tanh-klipping legger HF i loopen, som leses tilbake som klikk/sprake)
-    const float clipped = std::tanh (fresh * (1.0f + age * 1.0f));
+    const float clipped = std::tanh (fresh * (1.0f + age * 1.0f + sat * 6.0f));
     writeSm += (float) writeA * (clipped - writeSm);
     const int wi = ((int) std::fmod (wPos, loopLen) + L) % L;
     buf[(size_t) wi] = writeSm;

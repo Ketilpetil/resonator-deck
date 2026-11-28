@@ -29,7 +29,8 @@ language with the **Transformator** DAW.
   loop length / delay time (50 ms – 8 s), feedback gain (0–0.98, GUI warns
   above ~0.95 about self-oscillation), damping lowpass in the feedback loop,
   bandpass filter tuned to the deck's partial frequency (offset + Q),
-  output gain, stereo pan, tape age (hiss + damping together), wow/flutter.
+  output gain, stereo pan, tape age (hiss + damping together), wow/flutter,
+  and a per-deck **saturation** knob (clean resonance → distortion).
 - **Crossfade zone at the heads** — the read and write heads never meet with
   a click; cubic Hermite interpolation at varispeed; the safe head distance is
   computed from the relative speed so the read head never chases the write
@@ -41,9 +42,10 @@ language with the **Transformator** DAW.
 - **Globals**: mix (dry/wet), input/output gain, master damping lowpass in the
   feedback (prevents treble build-up in pitch-up decks), number of active
   decks.
-- **Preset system with A/B and morphing** — 8 factory presets:
+- **Preset system with A/B and morphing** — 12 factory presets:
   *Harmonic Bloom, Bell Plate, Piano Drift, Membrane, Vowel, Golden Drift,
-  Shimmer Octaves, Górecki Canon.*
+  Shimmer Octaves, Górecki Canon, Plate Wash, Hall Bloom, Spring Tape,
+  Tape Cloud* — the last four lean toward conventional reverb/spring sounds.
 - All modulation is click-free (smoothing on every parameter); feedback is
   clamped and soft-limited in the loop, so nothing self-oscillates hard.
 

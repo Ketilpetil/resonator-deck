@@ -152,15 +152,22 @@ int main()
 
     // --- 1d. Presetter laster og er konsistente --------------------------------
     {
-        check ((int) kFactoryPresets.size() == 8, "8 factory-presetter definert");
+        check ((int) kFactoryPresets.size() == 12, "12 factory-presetter definert (8 originale + 4 nye)");
         bool allNamed = true;
         for (const auto& p : kFactoryPresets)
             allNamed = allNamed && p.name.isNotEmpty() && p.numActive >= 1 && p.numActive <= 8;
         check (allNamed, "alle presetter har navn og gyldig antall aktive decks");
         // Górecki: looplengder 1..4 s
-        const auto& gcanon = kFactoryPresets[7];
+        const auto& gcanon = kFactoryPresets[7]; // Górecki
         check (std::fabs (gcanon.decks[0].loopSec - 1.0f) < 1e-3 && std::fabs (gcanon.decks[3].loopSec - 4.0f) < 1e-3,
-               "Górecki Canon har looplengder 1..4 s");
+               "G\u00F3recki Canon har looplengder 1..4 s");
+        {
+            const auto nm = kFactoryPresets[7].name.toStdString();
+            std::printf ("       preset[7] name bytes:");
+            for (unsigned char c : nm) std::printf (" %02x", c);
+            std::printf ("\n");
+            check (kFactoryPresets[7].name == juce::String::fromUTF8 ("G" "\xC3\xB3" "recki Canon"), "Gorecki-navn med riktig o-acute (UTF-8)");
+        }
     }
 
     // --- 1e. Spektral sjekk: preset skal gi hørbar energi over 100 Hz ----------

@@ -25,7 +25,7 @@ static DeckParams withLfo (DeckParams d, int target, float rate, bool sync, int 
     return d;
 }
 
-const std::array<Preset, 8> kFactoryPresets = { {
+const std::array<Preset, 12> kFactoryPresets = { {
     // 1. Harmonic Bloom — harmonisk serie 1..5, bløt demping, moderat gain
     [] {
         Preset p; p.name = "Harmonic Bloom"; p.numActive = 5;
@@ -114,7 +114,8 @@ const std::array<Preset, 8> kFactoryPresets = { {
     // 8. Górecki Canon — kanon-sky: 1x/2x, looplengder 1..4 s, høy gain, detune ±5 cent,
     //    svært langsomme volum-LFO-er med tilfeldig fase
     [] {
-        Preset p; p.name = "Górecki Canon"; p.numActive = 4;
+        Preset p; p.name = juce::String::fromUTF8 ("G\xC3\xB3recki Canon"); // Górecki med riktig ó (UTF-8)
+        p.numActive = 4;
         const float ratios[4] = { 1.0f, 1.0f, 2.0f, 2.0f };
         const float loops[4]  = { 1.0f, 2.0f, 3.0f, 4.0f };
         const float cents[4]  = { -5.0f, 5.0f, -5.0f, 5.0f };
@@ -122,6 +123,51 @@ const std::array<Preset, 8> kFactoryPresets = { {
         {
             auto d = makeDeck (ratios[i], cents[i], loops[i], 0.85f, 3500.0f, 4.0f, 0.55f, (i - 1.5f) * 0.55f, 0.35f, 0.08f);
             p.decks[(size_t) i] = withLfo (d, (int) LfoTarget::Volume, 0.02f, true, (int) LfoDiv::Q, 0.4f, (int) LfoWave::Sine, -1.0f);
+        }
+        return p;
+    }(),
+    // 9. Plate Wash — konvensjonell reverb-aktig: nær 1x, lengre looper, moderat fb
+    [] {
+        Preset p; p.name = "Plate Wash"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.004f, 0.996f, 2.0f };
+        const float loops[4]  = { 0.70f, 0.90f, 1.20f, 1.60f };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto d = makeDeck (ratios[i], 0.0f, loops[i], 0.45f, 12000.0f, 3.0f, 0.5f, (i - 1.5f) * 0.6f, 0.2f, 0.03f, 0.1f);
+            p.decks[(size_t) i] = i == 3
+                ? withLfo (d, (int) LfoTarget::Volume, 0.06f, false, 0, 0.25f, (int) LfoWave::Sine)
+                : d;
+        }
+        return p;
+    }(),
+    // 10. Hall Bloom — hall-aktig: lange looper, lav fb, bred demping
+    [] {
+        Preset p; p.name = "Hall Bloom"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.002f, 0.998f, 1.5f };
+        const float loops[4]  = { 2.0f, 2.5f, 3.0f, 3.5f };
+        for (int i = 0; i < 4; ++i)
+            p.decks[(size_t) i] = makeDeck (ratios[i], (i - 1.5f) * 2.0f, loops[i], 0.55f, 8000.0f, 3.0f, 0.55f, (i - 1.5f) * 0.6f, 0.25f, 0.04f, 0.2f);
+        return p;
+    }(),
+    // 11. Spring Tape — fjær-aktig: korte looper, høy fb, mørk demping, mer wow
+    [] {
+        Preset p; p.name = "Spring Tape"; p.numActive = 4;
+        const float loops[4] = { 0.06f, 0.08f, 0.11f, 0.14f };
+        for (int i = 0; i < 4; ++i)
+            p.decks[(size_t) i] = makeDeck (1.0f, (i - 1.5f) * 3.0f, loops[i], 0.70f, 3000.0f, 5.0f, 0.6f, (i - 1.5f) * 0.5f, 0.4f, 0.20f, 0.35f);
+        return p;
+    }(),
+    // 12. Tape Cloud — myk teip-sky: 1x/2x, mellomlange looper, myk demping, lett metning
+    [] {
+        Preset p; p.name = "Tape Cloud"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.0f, 2.0f, 0.5f };
+        const float loops[4]  = { 0.8f, 1.3f, 1.8f, 2.4f };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto d = makeDeck (ratios[i], 0.0f, loops[i], 0.60f, 5000.0f, 4.0f, 0.55f, (i - 1.5f) * 0.55f, 0.45f, 0.08f, 0.45f);
+            p.decks[(size_t) i] = i == 0
+                ? withLfo (d, (int) LfoTarget::Volume, 0.04f, true, (int) LfoDiv::Q, 0.3f, (int) LfoWave::Sine)
+                : d;
         }
         return p;
     }(),

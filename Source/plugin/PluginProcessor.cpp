@@ -14,7 +14,7 @@ namespace tr {
 //==============================================================================
 static const char* kDeckFloatParams[] = {
     "ratio", "cents", "loop", "fb", "damp", "bpoff", "bpq", "out", "pan", "age",
-    "wow", "wowrate", "lforate", "lfodepth", "lfophase"
+    "sat", "wow", "wowrate", "lforate", "lfodepth", "lfophase"
 };
 static const char* kDeckIntParams[] = { "on", "lfotarget", "lfosync", "lfodiv", "lfowave" };
 
@@ -60,6 +60,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ResonatorDeckAudioProcessor:
         addF (p + "out",      "Deck output", 0.0f, 1.25f, 0.8f, 0.01f);
         addF (p + "pan",      "Deck pan", -1.0f, 1.0f, 0.0f, 0.01f);
         addF (p + "age",      "Tape age (hiss+damping)", 0.0f, 1.0f, 0.3f, 0.01f);
+        addF (p + "sat",      "Saturation (drive)", 0.0f, 1.0f, 0.15f, 0.01f);
         addF (p + "wow",      "Wow/flutter depth", 0.0f, 1.0f, 0.15f, 0.01f);
         addF (p + "wowrate",  "Wow/flutter rate (Hz)", 0.1f, 8.0f, 0.8f, 0.01f);
         addChoice (p + "lfotarget", "LFO target", { "None", "Volume", "Pitch (varispeed)", "Loop length", "Feedback", "Damping", "Pan" }, 0);
@@ -197,6 +198,7 @@ void ResonatorDeckAudioProcessor::applyParamsToEngine()
         t.outGain  = eff (p + "out");
         t.pan      = eff (p + "pan");
         t.age      = eff (p + "age");
+        t.sat      = eff (p + "sat");
         t.wow      = eff (p + "wow");
         t.wowRate  = eff (p + "wowrate");
         t.lfoTarget = (int) eff (p + "lfotarget");
@@ -269,6 +271,7 @@ void ResonatorDeckAudioProcessor::loadPreset (int index)
         setF ("out", d.outGain);
         setF ("pan", d.pan);
         setF ("age", d.age);
+        setF ("sat", d.sat);
         setF ("wow", d.wow);
         setF ("wowrate", d.wowRate);
         setF ("lfotarget", (float) d.lfoTarget);

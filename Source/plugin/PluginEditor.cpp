@@ -112,6 +112,7 @@ public:
         editor.addRotary (*this, pf + "bpq",    "BP-Q");
         editor.addRotary (*this, pf + "out",    "OUT");
         editor.addRotary (*this, pf + "pan",    "PAN");
+        editor.addRotary (*this, pf + "sat",    "SAT");
         editor.addRotary (*this, pf + "lforate", "LFO Hz");
         editor.addCombo  (*this, pf + "lfotarget");
     }
@@ -187,7 +188,7 @@ public:
         g.drawText (txt, lcd, juce::Justification::centred);
         g.setFont (monoFont (7.0f));
         g.setColour (textDim);
-        g.drawText ("FB " + juce::String (fb, 2) + (fb > 0.95f ? "  !selvsving" : ""),
+        g.drawText ("FB " + juce::String (fb, 2) + (fb > 0.95f ? "  !self-osc" : ""),
                     lcd.getX(), lcd.getBottom() + 1, lcd.getWidth(), 8, juce::Justification::centredLeft);
 
         // LED-måler helt høyre
@@ -206,11 +207,11 @@ public:
 
         auto knobZone = juce::Rectangle<int> (r.getX() + 316, r.getY(), r.getWidth() - 316 - 118, r.getHeight());
         int n = 0;
-        const int kw = knobZone.getWidth() / 7;
+        const int kw = knobZone.getWidth() / 8;
         for (auto& c : getChildren())
             if (auto* k = dynamic_cast<Knob*> (c))
             {
-                k->setBounds (knobZone.getX() + (n % 7) * kw, knobZone.getY(), kw, knobZone.getHeight());
+                k->setBounds (knobZone.getX() + (n % 8) * kw, knobZone.getY(), kw, knobZone.getHeight());
                 ++n;
             }
         // LFO-mål-combo før måleren
@@ -399,11 +400,11 @@ public:
         const auto r = getLocalBounds();
         g.setFont (monoFont (9.0f, true));
         g.setColour (amber);
-        g.drawText ("DECK " + juce::String (idx + 1) + " — DETALJ (alle parametere + LFO)",
+        g.drawText ("DECK " + juce::String (idx + 1) + " — DETAIL (all params + LFO)",
                     10, 6, 400, 12, juce::Justification::centredLeft);
         g.setFont (monoFont (8.0f));
         g.setColour (textDim);
-        g.drawText ("LFO-mål (target) ligger på decket-raden — her: bølgeform, divisjon, dybde, fase, synk",
+        g.drawText ("LFO target is on the deck row — here: wave, division, depth, phase, sync",
                     10, 20, r.getWidth() - 20, 10, juce::Justification::centredLeft);
     }
 
@@ -498,17 +499,8 @@ ResonatorDeckEditor::ResonatorDeckEditor (ResonatorDeckAudioProcessor& p)
     globalHead.setFont (monoFont (8.0f, true));
     globalHead.setColour (juce::Label::textColourId, theme::textDim);
 
-    // WET/DRY-fader: bruk medlemmet direkte (ikke addFader — det ville laget en
-    // egen heap-slider som resized() ikke kjenner til)
-    addAndMakeVisible (mixS);
-    if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts->getParameter ("mix")))
-        sliderAttachments.push_back (std::make_unique<juce::SliderParameterAttachment> (*par, mixS));
-    mixS.setTooltip ("mix");
-    addAndMakeVisible (mixL);
-    mixL.setFont (monoFont (8.0f, true));
-    mixL.setColour (juce::Label::textColourId, theme::text);
-    mixL.setJustificationType (juce::Justification::centred);
-
+    // globale kontroller i topp-raden (inkl. WET/DRY som stor rotary-knob)
+    addRotary (*this, "mix",        "WET/DRY");
     addRotary (*this, "ingain",     "IN dB");
     addRotary (*this, "outgain",    "OUT dB");
     addRotary (*this, "masterdamp", "M-DAMP");
@@ -645,19 +637,16 @@ void ResonatorDeckEditor::resized()
     morphS.setBounds (top.getX() + 494, top.getY() + 12, 130, 14);
     morphL.setBounds (top.getX() + 494, top.getY() + 28, 130, 10);
 
-    // globale kontroller høyre side
-    globalHead.setBounds (top.getRight() - 470, top.getY() + 4, 200, 10);
-    int gx = top.getRight() - 460;
-    mixS.setBounds (gx, top.getY() + 10, 26, 38);
-    mixL.setBounds (gx - 2, top.getY() + 48 - 9, 30, 8);
-    gx += 38;
+    // globale kontroller høyre side (5 rotaries: WET/DRY, IN, OUT, M-DAMP, DECKS)
+    globalHead.setBounds (top.getRight() - 510, top.getY() + 4, 200, 10);
+    int gx = top.getRight() - 500;
     const int gw = 84;
     for (auto& c : getChildren())
     {
         if (auto* k = dynamic_cast<Knob*> (c))
         {
             const auto id = k->slider.getTooltip();
-            if (id == "ingain" || id == "outgain" || id == "masterdamp" || id == "decks")
+            if (id == "mix" || id == "ingain" || id == "outgain" || id == "masterdamp" || id == "decks")
             {
                 k->setBounds (gx, top.getY() + 2, gw, 46);
                 gx += gw + 2;

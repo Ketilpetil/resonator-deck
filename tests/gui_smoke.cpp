@@ -97,15 +97,22 @@ int main()
     std::printf ("       combos: %d totalt, %d tomme\n", totalCombos, emptyCombos);
     check (emptyCombos == 0, "alle nedtrekksmenyer har alternativer (LFO wave/div/target)");
 
-    // --- probe: mix-slider må ha ikke-tom bounds ---
+    // --- probe: mix-knob (WET/DRY) må ha ikke-tom bounds (ligger inni en Knob) ---
     bool mixSliderOk = false;
-    for (auto* ch : ed->getChildren())
-        if (auto* s = dynamic_cast<juce::Slider*> (ch); s != nullptr && s->getTooltip() == "mix")
+    std::function<void (juce::Component&)> findMix = [&] (juce::Component& c)
+    {
+        for (auto* ch : c.getChildren())
         {
-            std::printf ("       mix-slider bounds=%s vis=%d\n", s->getBounds().toString().toRawUTF8(), (int) s->isVisible());
-            mixSliderOk = s->getWidth() > 5 && s->getHeight() > 5 && s->isVisible();
+            if (auto* s = dynamic_cast<juce::Slider*> (ch); s != nullptr && s->getTooltip() == "mix")
+            {
+                std::printf ("       WET/DRY-knob bounds=%s vis=%d\n", s->getBounds().toString().toRawUTF8(), (int) s->isVisible());
+                mixSliderOk = s->getWidth() > 5 && s->getHeight() > 5 && s->isVisible();
+            }
+            findMix (*ch);
         }
-    check (mixSliderOk, "WET/DRY-fader (mix) har synlig, ikke-tom bounds");
+    };
+    findMix (*ed);
+    check (mixSliderOk, "WET/DRY-knob (mix) har synlig, ikke-tom bounds");
 
     // --- mal editoren til et bilde og sjekk WET/DRY-området ---
     juce::Image img (juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);
@@ -134,7 +141,7 @@ int main()
     const juce::Colour panelC (0xff2f363c);
     int trackPixels = 0;
     for (int y = 10; y < 50; ++y)
-        for (int x = 738; x < 768; ++x)
+        for (int x = 695; x < 790; ++x)
         {
             const juce::Colour c = img.getPixelAt (x, y);
             const float lum = 0.3f * c.getFloatRed() + 0.6f * c.getFloatGreen() + 0.1f * c.getFloatBlue();
@@ -142,7 +149,7 @@ int main()
             if (lum < pl - 0.04f) ++trackPixels; // mørkere enn panel = fader-spor/tekst
         }
     std::printf ("       WET/DRY-område: %d mørke piksler (spor/tekst)\n", trackPixels);
-    check (trackPixels > 20, "WET/DRY-fader er faktisk tegnet (ikke bare tekst)");
+    check (trackPixels > 40, "WET/DRY-knob er faktisk tegnet (ikke bare tekst)");
 
     // lagre PNG for manuell inspeksjon
     auto pngFile = juce::File::getCurrentWorkingDirectory().getChildFile ("ResonatorDeck_Editor.png");

@@ -49,9 +49,7 @@ private:
     juce::Label morphL { {}, "MORPH" };
     // (tittel tegnes i paint — ikke eget label, unngår dobbel-tegning)
 
-    // global-seksjon
-    juce::Slider mixS { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
-    juce::Label  mixL { {}, "WET/DRY" };
+    // global-seksjon (WET/DRY er en rotary-knob sammen med IN/OUT/DAMP/DECKS)
     juce::Label  globalHead { {}, "MASTER" };
 
     // detaljpanel (valgt deck) — bygges om ved bytte
