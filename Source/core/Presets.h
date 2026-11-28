@@ -7,7 +7,7 @@ namespace tr {
 
 //==============================================================================
 // Preset — ett navn + tilstand for alle 8 decks + antall aktive decks.
-// Hver preset foreslår også 1-2 LFO-mål (inne i DeckParams), resten står av.
+// Ingen LFO i pluginen (DAW-en modulerer) — presettene definerer kun DSP-state.
 //==============================================================================
 struct Preset
 {
@@ -16,8 +16,8 @@ struct Preset
     std::array<DeckParams, (size_t) ResonatorEngine::kMaxDecks> decks {};
 };
 
-// De åtte forhåndsinnlastede presetene (rekkefølge = GUI-velger).
-extern const std::array<Preset, 12> kFactoryPresets;
+// Factory-presettene (rekkefølge = GUI-velger).
+extern const std::array<Preset, 14> kFactoryPresets;
 extern const juce::StringArray kPresetNames;
 
 // Hjelper for å bygge presets kompakt.

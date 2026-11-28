@@ -11,7 +11,8 @@ namespace tr {
 // ResonatorDeckEditor — GUI i "Soviet wave"-stil (samme palett/typografi som
 // tapedeck-vst og Transformator): mørk varm bakgrunn, teip-rader per deck med
 // spolehjul + bånd + LCD + LED-måler, preset-velger øverst med A/B + morph,
-// og detaljvisning nederst for valgt deck (alle parametere + LFO-seksjon).
+// og detaljvisning nederst for valgt deck. Looplengde per rad: fri eller
+// tempsynkronisert (SYNC + noteverdi). Ingen LFO i pluginen.
 //==============================================================================
 class ResonatorDeckEditor : public juce::AudioProcessorEditor,
                             private juce::Timer,
@@ -30,6 +31,9 @@ public:
     juce::Button& addToggle (juce::Component& parent, const juce::String& id, const juce::String& text, juce::Colour onCol);
     juce::ComboBox& addCombo (juce::Component& parent, const juce::String& id);
     juce::Slider& addFader (juce::Component& parent, const juce::String& id);
+
+    // velg deck for detaljvisning (også brukt av gui_smoke-testen)
+    void selectDeck (int d) { selectedDeck = d; rebuildDetail(); }
 
     ResonatorDeckAudioProcessor& proc;
 

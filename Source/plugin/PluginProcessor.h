@@ -13,8 +13,9 @@ namespace tr {
 // feedback per deck = shimmer-reverb + resonatorbank i samme enhet.
 //
 //  - Alle parametre er host-automaterbare (APVTS).
-//  - Preset-system: 8 factory-presetter, A/B-snapshots og morph (0..1) mellom dem.
-//  - MIDI note-on randomiserer LFO-startfaser.
+//  - Preset-system: 12 factory-presetter, A/B-snapshots og morph (0..1) mellom dem.
+//  - Looplengde per deck: fri (sekunder) eller tempsynkronisert (noteverdier).
+//  - Ingen egen LFO — bruk DAW-ens modulatorer.
 //  - DSP ligger i tr::ResonatorEngine (samme stil som tr::TapeDeck i tapedeck-vst).
 //==============================================================================
 class ResonatorDeckAudioProcessor : public juce::AudioProcessor
@@ -34,7 +35,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "Resonator Deck"; }
-    bool acceptsMidi() const override { return true; }
+    bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return ResonatorEngine::kMaxLoopSec; }
 

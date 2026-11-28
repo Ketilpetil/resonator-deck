@@ -94,8 +94,8 @@ private:
 
 //==============================================================================
 // DeckRow — én horisontal teip-rad: spolehjul + bånd + LCD (pitch/loop/fb),
-// små rotaries for hovedparametre, LFO-mål, LED-måler. Klikk i venstre felt
-// velger decket for detaljvisning.
+// små rotaries for hovedparametre, SYNC-toggle + loop-divisions-combo,
+// LED-måler. Klikk i venstre felt velger decket for detaljvisning.
 //==============================================================================
 class ResonatorDeckEditor::DeckRow : public juce::Component
 {
@@ -113,8 +113,8 @@ public:
         editor.addRotary (*this, pf + "out",    "OUT");
         editor.addRotary (*this, pf + "pan",    "PAN");
         editor.addRotary (*this, pf + "sat",    "SAT");
-        editor.addRotary (*this, pf + "lforate", "LFO Hz");
-        editor.addCombo  (*this, pf + "lfotarget");
+        editor.addToggle (*this, pf + "loopsync", "SYNC", theme::amberHot);
+        editor.addCombo  (*this, pf + "loopdiv");
     }
 
     void tick()
@@ -180,11 +180,12 @@ public:
         const double ratio = proc.param (pf + "ratio");
         const float cents = proc.param (pf + "cents");
         const double loop = proc.param (pf + "loop");
+        const bool lsync = proc.paramBool (pf + "loopsync");
         g.setFont (monoFont (10.5f, true));
         g.setColour (fb > 0.95f ? brick : amberHot);
         juce::String txt = juce::String (ratio, 3) + "x "
                          + (cents >= 0 ? "+" : "") + juce::String ((int) cents) + "c  "
-                         + juce::String (loop, 2) + "s";
+                         + juce::String (loop, 2) + "s" + (lsync ? " SY" : "");
         g.drawText (txt, lcd, juce::Justification::centred);
         g.setFont (monoFont (7.0f));
         g.setColour (textDim);
@@ -200,24 +201,31 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (4);
-        // ON-toggle i venstre felt
+        // ON-toggle i venstre felt; SYNC-toggle før DIV-comboen
+        int nBtn = 0;
         for (auto& c : getChildren())
             if (auto* b = dynamic_cast<juce::Button*> (c))
-                b->setBounds (r.getX() + 4, r.getY() + 18, 26, 16);
+            {
+                if (nBtn == 0)
+                    b->setBounds (r.getX() + 4, r.getY() + 18, 26, 16);          // ON
+                else
+                    b->setBounds (r.getRight() - 212, r.getY() + r.getHeight() / 2 - 9, 50, 18); // SYNC
+                ++nBtn;
+            }
 
-        auto knobZone = juce::Rectangle<int> (r.getX() + 316, r.getY(), r.getWidth() - 316 - 118, r.getHeight());
+        auto knobZone = juce::Rectangle<int> (r.getX() + 316, r.getY(), r.getWidth() - 316 - 226, r.getHeight());
         int n = 0;
-        const int kw = knobZone.getWidth() / 8;
+        const int kw = knobZone.getWidth() / 7;
         for (auto& c : getChildren())
             if (auto* k = dynamic_cast<Knob*> (c))
             {
-                k->setBounds (knobZone.getX() + (n % 8) * kw, knobZone.getY(), kw, knobZone.getHeight());
+                k->setBounds (knobZone.getX() + (n % 7) * kw, knobZone.getY(), kw, knobZone.getHeight());
                 ++n;
             }
-        // LFO-mål-combo før måleren
+        // loop-divisions-combo før måleren
         for (auto& c : getChildren())
             if (auto* cb = dynamic_cast<juce::ComboBox*> (c))
-                cb->setBounds (r.getRight() - 106, r.getY() + r.getHeight() / 2 - 9, 96, 18);
+                cb->setBounds (r.getRight() - 156, r.getY() + r.getHeight() / 2 - 9, 96, 18);
     }
 
 private:
@@ -228,104 +236,7 @@ private:
 };
 
 //==============================================================================
-// WaveButton — toggle-knapp som tegner en LFO-bølgeform (sine/trekant/exp/trinn).
-//==============================================================================
-class WaveButton : public juce::ToggleButton
-{
-public:
-    explicit WaveButton (int waveIndex) : juce::ToggleButton (juce::String()), idx (waveIndex) {}
-
-    void paintButton (juce::Graphics& g, bool highlighted, bool down) override
-    {
-        using namespace theme;
-        auto r = getLocalBounds().toFloat().reduced (2.0f);
-        const bool on = getToggleState();
-        g.setColour (down ? bgDeep : (on ? panelAlt.brighter (0.25f) : panelAlt));
-        g.fillRoundedRectangle (r, 3.0f);
-        g.setColour (on ? amberHot : line);
-        g.drawRoundedRectangle (r, 3.0f, on ? 2.0f : 1.0f);
-        if (highlighted && ! on)
-        {
-            g.setColour (amber.withAlpha (0.5f));
-            g.drawRoundedRectangle (r, 3.0f, 1.5f);
-        }
-        // bølgeform
-        juce::Path p;
-        const float w = r.getWidth() - 6.0f, h = r.getHeight() - 6.0f;
-        const float x0 = r.getX() + 3.0f, y0 = r.getY() + 3.0f;
-        auto pt = [&] (float fx, float fy) { return juce::Point<float> (x0 + fx * w, y0 + (1.0f - fy) * h); };
-        const int N = 24;
-        for (int i = 0; i <= N; ++i)
-        {
-            const float x = (float) i / N;
-            float y = 0.5f;
-            switch (idx)
-            {
-                case 0: y = 0.5f - 0.45f * std::sin (juce::MathConstants<float>::twoPi * x); break; // sinus
-                case 1: y = x < 0.5f ? 0.05f + 0.9f * (x * 2.0f) : 0.95f - 0.9f * ((x - 0.5f) * 2.0f); break; // trekant
-                case 2: y = std::exp (-5.0f * x); break;                                                // exp
-                default: { // tilfeldig trinnvis — deterministisk per knapp
-                    const int seg = (int) (x * 4.0f);
-                    static const float r[4] = { 0.2f, 0.75f, 0.4f, 0.9f };
-                    y = r[seg & 3];
-                    break;
-                }
-            }
-            if (i == 0) p.startNewSubPath (pt (x, y));
-            else        p.lineTo (pt (x, y));
-        }
-        g.setColour (on ? amberHot : theme::text);
-        g.strokePath (p, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-private:
-    int idx;
-};
-
-//==============================================================================
-// WaveSelector — rad med 4 WaveButtons (grafisk valg av LFO-bølgeform).
-//==============================================================================
-class WaveSelector : public juce::Component, private juce::Timer
-{
-public:
-    explicit WaveSelector (juce::RangedAudioParameter& p) : param (p)
-    {
-        for (int i = 0; i < 4; ++i)
-        {
-            auto b = std::make_unique<WaveButton> (i);
-            b->setClickingTogglesState (true);
-            const int idx = i;
-            b->onClick = [this, idx] { param.setValueNotifyingHost (param.convertTo0to1 ((float) idx)); syncFromParam(); };
-            addAndMakeVisible (*b);
-            buttons.push_back (std::move (b));
-        }
-        startTimerHz (10); // synk mot host-automatisering
-        syncFromParam();
-    }
-
-    void resized() override
-    {
-        auto r = getLocalBounds();
-        const int bw = r.getWidth() / 4;
-        for (int i = 0; i < 4; ++i)
-            buttons[(size_t) i]->setBounds (r.getX() + i * bw, r.getY(), bw - 2, r.getHeight());
-    }
-
-private:
-    void syncFromParam()
-    {
-        const int cur = juce::jlimit (0, 3, (int) std::lround (param.getValue() * 3.0f));
-        for (int i = 0; i < 4; ++i)
-            buttons[(size_t) i]->setToggleState (i == cur, juce::dontSendNotification);
-    }
-    void timerCallback() override { syncFromParam(); }
-
-    juce::RangedAudioParameter& param;
-    std::vector<std::unique_ptr<WaveButton>> buttons;
-};
-
-//==============================================================================
-// DetailPanel — alle parametere + LFO-seksjonen for valgt deck.
+// DetailPanel — alle parametere for valgt deck (loop-sync ligger på raden).
 // Bygges om hver gang brukeren velger et annet deck.
 //==============================================================================
 class ResonatorDeckEditor::DetailPanel : public juce::Component
@@ -344,9 +255,10 @@ public:
 
         auto knob = [&] (const char* suffix, const char* label)
         {
+            // Knob-konstruktøren lager allerede SliderParameterAttachment —
+            // en ekstra attachment på samme slider ga dobbel removeListener
+            // ved rebuild (kræsj mens man dro pitch etter rad-bytt)
             auto k = std::make_unique<Knob> (*proc.apvts, pf + suffix, label);
-            auto* par = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts->getParameter (pf + suffix));
-            sliders.push_back (std::make_unique<juce::SliderParameterAttachment> (*par, k->slider));
             addAndMakeVisible (*k);
             owned.push_back (std::move (k));
         };
@@ -373,23 +285,13 @@ public:
 
         knob ("ratio", "PITCH x"); knob ("cents", "CENT"); knob ("bpoff", "BP x");
         knob ("wow", "WOW");      knob ("wowrate", "WOW Hz"); knob ("age", "AGE");
-        knob ("lfodepth", "LFO D"); knob ("lforate", "LFO Hz"); knob ("lfophase", "LFO PH");
-        combo ("lfodiv"); toggle ("lfosync", "SYNC");
-        // grafisk bølgeform-velger i stedet for nedtrekksmeny
-        auto* par = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts->getParameter (pf + "lfowave"));
-        waveSel = std::make_unique<WaveSelector> (*par);
-        addAndMakeVisible (*waveSel);
-        owned.push_back (std::move (waveSel));
+        combo ("loopdiv"); toggle ("loopsync", "LOOP SYNC");
 
-        // etiketter for comboer
-        addAndMakeVisible (waveL); waveL.setText ("LFO WAVE", juce::dontSendNotification);
-        addAndMakeVisible (divL);  divL.setText ("DIV", juce::dontSendNotification);
-        for (auto* l : { &waveL, &divL })
-        {
-            l->setFont (monoFont (8.0f, true));
-            l->setColour (juce::Label::textColourId, theme::textDim);
-            l->setJustificationType (juce::Justification::centred);
-        }
+        // etikett for combo
+        addAndMakeVisible (divL);  divL.setText ("LOOP DIV", juce::dontSendNotification);
+        divL.setFont (monoFont (8.0f, true));
+        divL.setColour (juce::Label::textColourId, theme::textDim);
+        divL.setJustificationType (juce::Justification::centred);
         resized();
         repaint();
     }
@@ -400,11 +302,11 @@ public:
         const auto r = getLocalBounds();
         g.setFont (monoFont (9.0f, true));
         g.setColour (amber);
-        g.drawText ("DECK " + juce::String (idx + 1) + " — DETAIL (all params + LFO)",
+        g.drawText ("DECK " + juce::String (idx + 1) + " — DETAIL (all params)",
                     10, 6, 400, 12, juce::Justification::centredLeft);
         g.setFont (monoFont (8.0f));
         g.setColour (textDim);
-        g.drawText ("LFO target is on the deck row — here: wave, division, depth, phase, sync",
+        g.drawText ("LOOP, FB, DAMP, BP-Q, OUT, PAN, SAT sit on the deck row — LOOP SYNC/DIV here too. Modulate with your DAW's LFOs.",
                     10, 20, r.getWidth() - 20, 10, juce::Justification::centredLeft);
     }
 
@@ -422,14 +324,8 @@ public:
                 ++n;
             }
         }
-        // combo (div) + sync + wave-velger nederst til høyre
-        int x = r.getRight() - 340;
-        if (waveSel != nullptr)
-        {
-            waveSel->setBounds (x, r.getY() + 32, 136, 22);
-            waveL.setBounds (x, r.getY() + 20, 136, 10);
-            x += 146;
-        }
+        // loop-div combo + sync-toggle nederst til høyre
+        int x = r.getRight() - 240;
         for (auto& c : owned)
         {
             if (auto* cb = dynamic_cast<juce::ComboBox*> (c.get()))
@@ -440,8 +336,8 @@ public:
             }
             else if (dynamic_cast<juce::Button*> (c.get()))
             {
-                c->setBounds (x, r.getY() + 32, 60, 18);
-                x += 66;
+                c->setBounds (x, r.getY() + 32, 96, 18);
+                x += 102;
             }
         }
     }
@@ -449,8 +345,7 @@ public:
 private:
     ResonatorDeckAudioProcessor& proc;
     int idx = 0;
-    std::unique_ptr<WaveSelector> waveSel;
-    juce::Label waveL { {}, "LFO WAVE" }, divL { {}, "DIV" };
+    juce::Label divL { {}, "LOOP DIV" };
     std::vector<std::unique_ptr<juce::Component>> owned;
     std::vector<std::unique_ptr<juce::SliderParameterAttachment>> sliders;
     std::vector<std::unique_ptr<juce::ButtonParameterAttachment>> buttons;
@@ -664,7 +559,10 @@ void ResonatorDeckEditor::resized()
 
 void ResonatorDeckEditor::timerCallback()
 {
-    if (detailPanel->currentDeck() != selectedDeck)
+    // ikke bygg om detaljpanelet mens brukeren drar i en kontroll — det kan
+    // ødelegge slideren midt i en drag (kræsj ved pitch-drag etter rad-bytt)
+    if (detailPanel->currentDeck() != selectedDeck
+        && ! juce::ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown())
         rebuildDetail();
     for (auto& row : rows)
         row->tick();

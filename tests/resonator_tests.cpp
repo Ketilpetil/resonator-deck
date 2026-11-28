@@ -49,7 +49,7 @@ static void render (ResonatorEngine& eng, double sr, double seconds,
         }
         juce::AudioBuffer<float> block (2, n);
         block.makeCopyOf (in, true);
-        eng.processBlock (in, block, targets, g, false);
+        eng.processBlock (in, block, targets, g);
         out.copyFrom (0, pos, block, 0, 0, n);
         out.copyFrom (1, pos, block, 1, 0, n);
         pos += n;
@@ -152,7 +152,7 @@ int main()
 
     // --- 1d. Presetter laster og er konsistente --------------------------------
     {
-        check ((int) kFactoryPresets.size() == 12, "12 factory-presetter definert (8 originale + 4 nye)");
+        check ((int) kFactoryPresets.size() == 14, "14 factory-presetter definert (8 originale + 6 nye)");
         bool allNamed = true;
         for (const auto& p : kFactoryPresets)
             allNamed = allNamed && p.name.isNotEmpty() && p.numActive >= 1 && p.numActive <= 8;
@@ -199,9 +199,11 @@ int main()
         check (! hasNaN (buf), "ingen NaN i spektral test");
     }
 
-    // --- 1f. "Bølger": LFO av (depth=0) og wow=0 skal gi flat amplitude ---------
+    // --- 1f. "Bølger": uten wow skal amplituden være flat; wow modulerer PITCH ---
+    // (LFO er fjernet fra pluginen — wow/flutter er eneste interne modulator,
+    //  og den skal gi målbar pitch-variasjon, ikke amplitudesølger)
     {
-        auto renderAndMeasure = [&] (float wow, int lfoTarget, float lfoDepth, float lfoRate) -> double
+        auto renderAndMeasure = [&] (float wow, double& ampMod, double& pitchMod)
         {
             const double sr = 48000.0;
             ResonatorEngine eng;
@@ -209,37 +211,105 @@ int main()
             DeckParams t[ResonatorEngine::kMaxDecks] {};
             t[0].on = 1.0f; t[0].ratio = 1.0f; t[0].loopSec = 0.5f; t[0].fb = 0.6f;
             t[0].outGain = 0.8f; t[0].bpOff = 0.0f; t[0].age = 0.0f;
-            t[0].wow = wow; t[0].lfoTarget = lfoTarget; t[0].lfoDepth = lfoDepth; t[0].lfoRate = lfoRate;
+            t[0].wow = wow;
             GlobalParams g; g.mix = 1.0f; g.activeDecks = 1;
             render (eng, sr, 4.0, t, g, buf, [] (double tt) { return (float) std::sin (2.0 * M_PI * 220.0 * tt) * 0.5f; });
-            // RMS per 100 ms-vindu etter 1 s oppvarming; mål (max-min)/mean
+            // RMS per 100 ms-vindu etter 2 s — mål (max-min)/mean
             double mn = 1e9, mx = 0.0, sum = 0.0; int cnt = 0;
-            for (int w = 20; w < 40; ++w) // mål etter 2 s — resonatoren har da svingt seg inn
+            double zmn = 1e9, zmx = 0.0, zsum = 0.0;
+            for (int w = 20; w < 40; ++w)
             {
-                double e = 0.0;
+                double e = 0.0; int zc = 0; float prev = buf.getSample (0, w * 4800);
                 for (int i = w * 4800; i < (w + 1) * 4800; ++i)
-                    e += (double) buf.getSample (0, i) * buf.getSample (0, i);
+                {
+                    const float x = buf.getSample (0, i);
+                    e += (double) x * x;
+                    if ((prev < 0.0f && x >= 0.0f) || (prev >= 0.0f && x < 0.0f)) ++zc;
+                    prev = x;
+                }
                 const double rms = std::sqrt (e / 4800.0);
                 mn = juce::jmin (mn, rms); mx = juce::jmax (mx, rms); sum += rms; ++cnt;
+                const double zr = zc / 0.1; // nullkryssninger per sekund
+                zmn = juce::jmin (zmn, zr); zmx = juce::jmax (zmx, zr); zsum += zr;
             }
-            const double mean = sum / cnt;
-            if (std::getenv ("RESONATOR_DEBUG") != nullptr)
-                for (int w = 20; w < 40; w += 2)
-                {
-                    double e = 0.0;
-                    for (int i = w * 4800; i < (w + 1) * 4800; ++i)
-                        e += (double) buf.getSample (0, i) * buf.getSample (0, i);
-                    std::printf ("         w=%d rms=%.3f\n", w, std::sqrt (e / 4800.0));
-                }
-            return mean > 0.0 ? (mx - mn) / mean : 0.0;
+            const double mean = sum / cnt, zmean = zsum / cnt;
+            ampMod = mean > 0.0 ? (mx - mn) / mean : 0.0;
+            pitchMod = zmean > 0.0 ? (zmx - zmn) / zmean : 0.0;
         };
-        const double flat = renderAndMeasure (0.0f, 0, 0.0f, 0.2f);   // wow av, LFO av
-        const double wowOn = renderAndMeasure (0.5f, 0, 0.0f, 0.2f);  // wow på
-        const double lfoOn = renderAndMeasure (0.0f, 1, 0.8f, 0.5f);   // volum-LFO på
-        std::printf ("       amplitudemodulasjon: flat=%.3f  wow=0.5: %.3f  volLFO=0.8@0.5Hz: %.3f\n",
-                     flat, wowOn, lfoOn);
-        check (flat < 0.25, "uten wow/LFO er amplituden flat (ingen bølger)");
-        check (wowOn > flat + 0.05 || lfoOn > flat + 0.05, "wow eller volum-LFO gir målbare bølger (bekrefter årsak)");
+        double aFlat = 0, pFlat = 0, aWow = 0, pWow = 0;
+        renderAndMeasure (0.0f, aFlat, pFlat);
+        renderAndMeasure (1.0f, aWow, pWow);
+        std::printf ("       flat: ampMod=%.3f pitchMod=%.3f | wow=1: ampMod=%.3f pitchMod=%.3f\n",
+                     aFlat, pFlat, aWow, pWow);
+        check (aFlat < 0.25, "uten wow er amplituden flat (ingen bølger)");
+        check (pWow > pFlat + 0.005, "wow gir målbar pitch-modulasjon (varispeed-wobble)");
+        check (aWow < 0.25, "wow gir ikke amplitudesølger (bølgene kom fra servo/LFO, nå fikset)");
+    }
+
+    // --- 1g. Pitch-drag stress: sveip ratio 0.25->4->0.25 mens vi prosesserer ---
+    // (reproduserer "kræsj ved pitch-drag": servo-feilen ved dMod nær L/2 ga
+    //  et hopp på hundrevis av samples når ratio passerte ~1x)
+    {
+        const double sr = 96000.0;
+        ResonatorEngine eng;
+        eng.prepare (sr, 512);
+        DeckParams t[ResonatorEngine::kMaxDecks] {};
+        for (int i = 0; i < 8; ++i)
+        {
+            t[i].on = 1.0f; t[i].ratio = 1.0f; t[i].loopSec = 0.05f + 1.0f * i;
+            t[i].fb = 0.85f; t[i].outGain = 0.7f; t[i].dampHz = 6000.0f;
+        }
+        GlobalParams g; g.mix = 1.0f; g.activeDecks = 8;
+        juce::AudioBuffer<float> in (2, 512), out (2, 512);
+        float maxJump = 0.0f; float maxOut = 0.0f; bool nan = false;
+        for (int step = 0; step <= 240; ++step)
+        {
+            float ratio = 0.25f + (4.0f - 0.25f) * (step <= 120 ? step / 120.0f : (240 - step) / 120.0f);
+            for (int i = 0; i < 8; ++i) t[i].ratio = ratio;
+            for (int b = 0; b < 6; ++b)
+            {
+                for (int i = 0; i < 512; ++i)
+                {
+                    const float s = (float) std::sin (2.0 * M_PI * 220.0 * (step * 6 * 512 + b * 512 + i) / sr) * 0.5f;
+                    in.setSample (0, i, s); in.setSample (1, i, s);
+                }
+                eng.processBlock (in, out, t, g);
+                for (int i = 0; i < 512; ++i)
+                {
+                    for (int c = 0; c < 2; ++c)
+                    {
+                        const float v = out.getSample (c, i);
+                        if (! std::isfinite (v)) nan = true;
+                        maxOut = juce::jmax (maxOut, std::fabs (v));
+                        if (i > 0)
+                            maxJump = juce::jmax (maxJump, std::fabs (v - out.getSample (c, i - 1)));
+                    }
+                }
+            }
+        }
+        std::printf ("       pitch-sveip 0.25->4->0.25 @8 decks: max hopp=%.3f  max|ut|=%.3f  nan=%d\n",
+                     maxJump, maxOut, (int) nan);
+        check (! nan, "ingen NaN under pitch-sveip");
+        check (maxOut < 2.0f, "utgang bounded under pitch-sveip (ingen kræsj-spike)");
+        check (maxJump < 0.9f, "ingen sample-til-sample-kræsj under pitch-sveip (servo err-wrap OK)");
+    }
+
+    // --- 1h. Loop-sync divisjoner (noteverdier i slag) -------------------------
+    {
+        check (std::fabs (loopDivBeats (LoopDiv::Q) - 1.0) < 1e-9
+            && std::fabs (loopDivBeats (LoopDiv::W) - 8.0) < 1e-9
+            && std::fabs (loopDivBeats (LoopDiv::Qdot) - 1.5) < 1e-9
+            && std::fabs (loopDivBeats (LoopDiv::Qtri) - 2.0 / 3.0) < 1e-9
+            && std::fabs (loopDivBeats (LoopDiv::T) - 0.125) < 1e-9,
+               "loopDivBeats: 1/4=1, 2/1=8, 1/4.=1.5, 1/4t=2/3, 1/32=0.125 slag");
+        // ved 120 BPM: 1/4 -> 0.5 s, 1/1 -> 2 s, 2/1 -> 4 s (Górecki-rekken)
+        check (std::fabs (loopDivBeats (LoopDiv::Q) * 60.0 / 120.0 - 0.5) < 1e-9
+            && std::fabs (loopDivBeats (LoopDiv::W) * 60.0 / 120.0 - 4.0) < 1e-9,
+               "ved 120 BPM: 1/4=0.5 s og 2/1=4 s looplengde");
+        const auto& gcanon = kFactoryPresets[7];
+        check (gcanon.decks[0].loopSync && gcanon.decks[3].loopSync
+            && gcanon.decks[0].loopDiv == (int) LoopDiv::Q && gcanon.decks[3].loopDiv == (int) LoopDiv::W,
+               "Górecki Canon bruker tempsynkroniserte looper (1/2, 1/1, 1/1., 2/1)");
     }
 
     // --- 2. CPU-benchmark: 8 decker @ 96 kHz ----------------------------------
@@ -254,9 +324,6 @@ int main()
             t[i].ratio = 1.0f + 0.3f * i;      // 1.0 .. 3.1
             t[i].loopSec = 0.05f + 1.0f * i;    // spredte looplengder
             t[i].fb = 0.6f + 0.04f * i;
-            t[i].lfoTarget = (int) LfoTarget::Volume;
-            t[i].lfoRate = 0.1f + 0.05f * i;
-            t[i].lfoDepth = 0.5f;
             t[i].wow = 0.3f;
             t[i].age = 0.5f;
         }
@@ -267,7 +334,7 @@ int main()
         for (int k = 0; k < 20; ++k)
         {
             for (int i = 0; i < 512; ++i) { in.setSample (0, i, 0.3f); in.setSample (1, i, 0.3f); }
-            eng.processBlock (in, out, t, g, false);
+            eng.processBlock (in, out, t, g);
         }
         const int blocks = (int) (10.0 * sr / 512); // 10 s
         const auto t0 = std::chrono::high_resolution_clock::now();
@@ -278,7 +345,7 @@ int main()
                 const float s = (float) std::sin (2.0 * M_PI * 220.0 * (k * 512 + i) / sr) * 0.4f;
                 in.setSample (0, i, s); in.setSample (1, i, s);
             }
-            eng.processBlock (in, out, t, g, k == 100); // én note-on midt i
+            eng.processBlock (in, out, t, g);
         }
         const auto t1 = std::chrono::high_resolution_clock::now();
         const double ms = std::chrono::duration<double, std::milli> (t1 - t0).count();
@@ -332,14 +399,14 @@ int main()
                     const float s = input ((p2 + i) / sr);
                     in.setSample (0, i, s); in.setSample (1, i, s);
                 }
-                eng.processBlock (in, block, t, g, p2 == 0);
+                eng.processBlock (in, block, t, g);
                 seg.copyFrom (0, p2, block, 0, 0, n);
                 seg.copyFrom (1, p2, block, 1, 0, n);
                 p2 += n;
             }
             out.copyFrom (0, pos, seg, 0, 0, segN);
             out.copyFrom (1, pos, seg, 1, 0, segN);
-            std::printf ("       rendret preset %zu/8: %s\n", pi + 1, preset.name.toRawUTF8());
+            std::printf ("       rendret preset %zu/%zu: %s\n", pi + 1, kFactoryPresets.size(), preset.name.toRawUTF8());
             pos += (int) ((segSec + gapSec) * sr);
             eng.reset();
         }

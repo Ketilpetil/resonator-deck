@@ -14,9 +14,16 @@ namespace tr {
 //==============================================================================
 static const char* kDeckFloatParams[] = {
     "ratio", "cents", "loop", "fb", "damp", "bpoff", "bpq", "out", "pan", "age",
-    "sat", "wow", "wowrate", "lforate", "lfodepth", "lfophase"
+    "sat", "wow", "wowrate"
 };
-static const char* kDeckIntParams[] = { "on", "lfotarget", "lfosync", "lfodiv", "lfowave" };
+static const char* kDeckIntParams[] = { "on", "loopsync", "loopdiv" };
+
+// noteverdier for loop-sync (samme rekkefølge som LoopDiv i kjernen)
+static const juce::StringArray kLoopDivNames()
+{
+    return { "2/1", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32",
+             "1/4.", "1/8.", "1/16.", "1/4 t", "1/8 t", "1/16 t" };
+}
 
 float ResonatorDeckAudioProcessor::param (const juce::String& id) const noexcept
 {
@@ -63,14 +70,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ResonatorDeckAudioProcessor:
         addF (p + "sat",      "Saturation (drive)", 0.0f, 1.0f, 0.15f, 0.01f);
         addF (p + "wow",      "Wow/flutter depth", 0.0f, 1.0f, 0.15f, 0.01f);
         addF (p + "wowrate",  "Wow/flutter rate (Hz)", 0.1f, 8.0f, 0.8f, 0.01f);
-        addChoice (p + "lfotarget", "LFO target", { "None", "Volume", "Pitch (varispeed)", "Loop length", "Feedback", "Damping", "Pan" }, 0);
-        addF (p + "lforate",  "LFO rate (Hz)", 0.01f, 20.0f, 0.2f, 0.01f, 0.5f);
-        addB (p + "lfosync",  "LFO tempo sync", false);
-        addChoice (p + "lfodiv", "LFO sync division",
-                   { "1/4", "1/8", "1/16", "1/32", "1/4.", "1/8.", "1/16.", "1/4 t", "1/8 t", "1/16 t" }, 0);
-        addF (p + "lfodepth", "LFO depth", 0.0f, 1.0f, 0.0f, 0.01f);
-        addChoice (p + "lfowave", "LFO wave", { "Sine", "Triangle", "Exponential", "Random step" }, 0);
-        addF (p + "lfophase", "LFO phase", 0.0f, 1.0f, 0.0f, 0.01f);
+        addB (p + "loopsync", "Loop tempo sync", false);
+        addChoice (p + "loopdiv", "Loop sync division", kLoopDivNames(), 2);
     }
 
     // globale
@@ -133,14 +134,9 @@ void ResonatorDeckAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer
 {
     juce::ScopedNoDenormals noDenormals;
 
-    // MIDI note-on -> tilfeldig LFO-startfase
-    bool noteOn = false;
-    for (const auto& m : midi)
-        if (m.getMessage().isNoteOn())
-            noteOn = true;
     midi.clear();
 
-    // host-tempo for tempsynk
+    // host-tempo for loop-synk
     double bpm = 120.0;
     if (auto* ph = getPlayHead())
     {
@@ -156,7 +152,7 @@ void ResonatorDeckAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer
     juce::AudioBuffer<float> inCopy (buffer.getNumChannels(), n);
     inCopy.makeCopyOf (buffer, true);
 
-    engine.processBlock (inCopy, buffer, targets.data(), globals, noteOn);
+    engine.processBlock (inCopy, buffer, targets.data(), globals);
     masterPeakDb.store (engine.masterPeakDb.load());
 }
 
@@ -190,7 +186,15 @@ void ResonatorDeckAudioProcessor::applyParamsToEngine()
         t.on       = eff (p + "on");
         t.ratio    = eff (p + "ratio");
         t.cents    = eff (p + "cents");
-        t.loopSec  = eff (p + "loop");
+        // looplengde: fri (sekunder) eller tempsynkronisert (noteverdi * 60/bpm)
+        t.loopSync = eff (p + "loopsync") > 0.5f;
+        t.loopDiv  = (int) eff (p + "loopdiv");
+        const float loopFree = eff (p + "loop");
+        if (t.loopSync && globals.bpm > 0.0)
+            t.loopSec = (float) jlimit (0.05, ResonatorEngine::kMaxLoopSec,
+                loopDivBeats ((LoopDiv) t.loopDiv) * 60.0 / globals.bpm);
+        else
+            t.loopSec = loopFree;
         t.fb       = eff (p + "fb");
         t.dampHz   = eff (p + "damp");
         t.bpOff    = eff (p + "bpoff");
@@ -201,13 +205,6 @@ void ResonatorDeckAudioProcessor::applyParamsToEngine()
         t.sat      = eff (p + "sat");
         t.wow      = eff (p + "wow");
         t.wowRate  = eff (p + "wowrate");
-        t.lfoTarget = (int) eff (p + "lfotarget");
-        t.lfoRate  = eff (p + "lforate");
-        t.lfoSync  = eff (p + "lfosync") > 0.5f;
-        t.lfoDiv   = (int) eff (p + "lfodiv");
-        t.lfoDepth = eff (p + "lfodepth");
-        t.lfoWave  = (int) eff (p + "lfowave");
-        t.lfoPhase = eff (p + "lfophase");
     }
 
     globals.mix = eff ("mix");
@@ -274,13 +271,8 @@ void ResonatorDeckAudioProcessor::loadPreset (int index)
         setF ("sat", d.sat);
         setF ("wow", d.wow);
         setF ("wowrate", d.wowRate);
-        setF ("lfotarget", (float) d.lfoTarget);
-        setF ("lforate", d.lfoRate);
-        setF ("lfosync", d.lfoSync ? 1.0f : 0.0f);
-        setF ("lfodiv", (float) d.lfoDiv);
-        setF ("lfodepth", d.lfoDepth);
-        setF ("lfowave", (float) d.lfoWave);
-        setF ("lfophase", d.lfoPhase);
+        setF ("loopsync", d.loopSync ? 1.0f : 0.0f);
+        setF ("loopdiv", (float) d.loopDiv);
     }
     if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (ap->getParameter ("decks")))
         par->setValueNotifyingHost (par->convertTo0to1 ((float) preset.numActive));

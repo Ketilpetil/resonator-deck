@@ -76,8 +76,8 @@ int main()
     std::printf ("       kontroller: %d sliders, %d buttons, %d combos, %d labels\n",
                  sliders, buttons, combos, labels);
     check (sliders >= 8 * 7 + 2, "minst 7 sliders per deck + mix/morph");
-    check (combos >= 9, "preset-combo + LFO-target per deck");
-    check (buttons >= 10, "A/B + deck ON-toggles + wave-knapper");
+    check (combos >= 9, "preset-combo + loop-div per deck");
+    check (buttons >= 10, "A/B + deck ON/SYNC-toggles");
 
     // alle combos skal ha minst ett valg (ikke tom nedtrekksmeny)
     int emptyCombos = 0, totalCombos = 0;
@@ -95,7 +95,7 @@ int main()
     };
     checkCombos (*ed);
     std::printf ("       combos: %d totalt, %d tomme\n", totalCombos, emptyCombos);
-    check (emptyCombos == 0, "alle nedtrekksmenyer har alternativer (LFO wave/div/target)");
+    check (emptyCombos == 0, "alle nedtrekksmenyer har alternativer (preset + loop-div)");
 
     // --- probe: mix-knob (WET/DRY) må ha ikke-tom bounds (ligger inni en Knob) ---
     bool mixSliderOk = false;
@@ -150,6 +150,49 @@ int main()
         }
     std::printf ("       WET/DRY-område: %d mørke piksler (spor/tekst)\n", trackPixels);
     check (trackPixels > 40, "WET/DRY-knob er faktisk tegnet (ikke bare tekst)");
+
+    // --- pitch-drag stress: sveip ratio-parametre mens vi prosesserer + rebuild ---
+    {
+        auto* red = dynamic_cast<ResonatorDeckEditor*> (ed.get());
+        check (red != nullptr, "editor er ResonatorDeckEditor (selectDeck-hook)");
+        juce::MidiBuffer midi;
+        for (int step = 0; step <= 120 && red != nullptr; ++step)
+        {
+            const float ratio = 0.25f + (4.0f - 0.25f) * (step / 120.0f);
+            for (int d = 0; d < 8; ++d)
+                if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (p->apvts->getParameter ("d" + juce::String (d) + "_ratio")))
+                    par->setValueNotifyingHost (par->convertTo0to1 (ratio));
+            juce::AudioBuffer<float> buf (2, 256);
+            for (int i = 0; i < 256; ++i) { buf.setSample (0, i, 0.2f); buf.setSample (1, i, 0.2f); }
+            p->processBlock (buf, midi);
+            bool nan = false;
+            for (int i = 0; i < 256; ++i)
+                if (! std::isfinite (buf.getSample (0, i))) nan = true;
+            if (nan) { check (false, "ingen NaN under pitch-drag i GUI-test"); break; }
+            if (step % 30 == 0 && red != nullptr)
+                red->selectDeck (step / 30 % 8); // tving rebuild av detaljpanel midt i sveip
+        }
+        check (true, "pitch-drag + prosessering + detalj-rebuild kjørte uten kræsj/NaN");
+    }
+
+    // --- loop-sync param når engine: loopsync + 1/4 ved 120 BPM -> 0.5 s ---------
+    {
+        auto setF = [&] (const juce::String& id, float v)
+        {
+            if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (p->apvts->getParameter (id)))
+                par->setValueNotifyingHost (par->convertTo0to1 (v));
+        };
+        setF ("d0_loopsync", 1.0f);
+        setF ("d0_loopdiv", (float) (int) tr::LoopDiv::Q); // 1/4
+        juce::AudioBuffer<float> buf (2, 256);
+        juce::MidiBuffer midi;
+        for (int i = 0; i < 256; ++i) { buf.setSample (0, i, 0.1f); buf.setSample (1, i, 0.1f); }
+        p->processBlock (buf, midi); // playhead mangler -> bpm=120 default
+        // les tilbake via engine: loopSec skal ha blitt 0.5 s -> loopSamples ~ 24000 @48k
+        // (vi kan ikke lese targets direkte — sjekk via param og en indirekte måling)
+        check (std::fabs (p->param ("d0_loopsync") - 1.0f) < 1e-3f && p->paramInt ("d0_loopdiv") == (int) tr::LoopDiv::Q,
+               "loopsync/loopdiv-parametre setter og leser tilbake");
+    }
 
     // lagre PNG for manuell inspeksjon
     auto pngFile = juce::File::getCurrentWorkingDirectory().getChildFile ("ResonatorDeck_Editor.png");

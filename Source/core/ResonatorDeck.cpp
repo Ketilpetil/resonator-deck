@@ -103,16 +103,10 @@ void ResonatorDeck::reset()
     dTarget = loopLen * 0.5;
     rPos = std::fmod (wPos - dTarget, loopLen);
     if (rPos < 0.0) rPos += loopLen;
-    wowT = 0.0; lfoPhase = 0.0; lfoRand = 0.0f; fbPrev = 0.0f; lastRatio = 1.0;
+    wowT = 0.0; fbPrev = 0.0f; lastRatio = 1.0;
     writeSm = 0.0f; outSm1 = 0.0f; outSm2 = 0.0f;
     fbLp = {}; fbLpMaster = {}; outBp = {};
     peak = 0.0f;
-}
-
-void ResonatorDeck::randomizeLfoPhases()
-{
-    lfoPhase = rnd.nextDouble();
-    lfoRand = (float) rnd.nextDouble();
 }
 
 void ResonatorDeck::beginBlock (int len)
@@ -139,19 +133,6 @@ double ResonatorDeck::tapePhase() const noexcept
     return p / loopLen;
 }
 
-// LFO-bølgeform, fase 0..1 -> 0..1
-static inline float lfoWaveValue (LfoWave w, double ph, float randHeld)
-{
-    switch (w)
-    {
-        case LfoWave::Triangle:  return (float) (ph < 0.5 ? ph * 4.0 : 4.0 - ph * 4.0);
-        case LfoWave::Exp:       { float v = (float) std::exp (-6.0 * ph); return v; }
-        case LfoWave::RandomStep: return randHeld;
-        case LfoWave::Sine:
-        default:                 return (float) (0.5 - 0.5 * std::cos (2.0 * M_PI * ph));
-    }
-}
-
 //==============================================================================
 void ResonatorDeck::processSample (float in, float& outL, float& outR,
                                    const DeckParams& p, const GlobalParams& g)
@@ -161,27 +142,8 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     const int L = (int) loopLen;
     const double sr = sampleRate;
 
-    // --- LFO ---
-    double lfoRate = p.lfoRate;
-    if (p.lfoSync && g.bpm > 0.0)
-        lfoRate = g.bpm / 60.0 / lfoDivBeats ((LfoDiv) p.lfoDiv);
-    lfoRate = jlimit (0.001, 40.0, lfoRate);
-    lfoPhase += lfoRate / sr;
-    if (lfoPhase >= 1.0)
-    {
-        lfoPhase -= std::floor (lfoPhase);
-        lfoRand = (float) rnd.nextDouble(); // nytt tilfeldig trinn ved syklus-skift
-    }
-    const float lfoV = p.lfoDepth > 0.0f
-        ? lfoWaveValue ((LfoWave) p.lfoWave, lfoPhase, lfoRand) * p.lfoDepth
-        : 0.0f;
-    const float lfoBipolar = (lfoV - 0.5f * p.lfoDepth) * 2.0f; // -depth..+depth
-
-    // --- effektiv ratio: varispeed + cent + LFO(pitch) + wow/flutter ---
-    float cents = p.cents;
-    if (p.lfoTarget == (int) LfoTarget::Pitch)
-        cents += lfoBipolar * 50.0f; // ±50 cent ved full dybde
-    double ratio = (double) p.ratio * std::pow (2.0, (double) cents / 1200.0);
+    // --- effektiv ratio: varispeed + cent + wow/flutter ---
+    double ratio = (double) p.ratio * std::pow (2.0, (double) p.cents / 1200.0);
     // wow (langsom sinus) + flutter (rask sinus) på lesehastighet — samme form som TapeDeck
     wowT += 1.0 / sr;
     const double fl = (double) p.wow * (1.0 + 0.5 * p.age);
@@ -199,22 +161,18 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     // sikker avstand ut fra relativ hastighet: lesehodet skal aldri jage skrivehodet brått
     const double xf = jmin (0.008 * sr, loopLen * 0.3);            // kryssfadesone ~8 ms (mykere hodemøte)
     const double minD = jmin (xf + std::abs (ratio - 1.0) * 0.010 * sr, loopLen * 0.4); // +10 ms per ratio-enhet
-    // ved ~1x holdes hodene på halve loopen (delaytid = looplengde/2); LFO kan modulere
+    // ved ~1x holdes hodene på halve loopen (delaytid = looplengde/2)
     dTarget = jlimit (minD, loopLen - minD, loopLen * 0.5);
-    if (p.lfoTarget == (int) LfoTarget::Loop)
-        dTarget = jlimit (minD, loopLen - minD, dTarget * (1.0 + (double) lfoBipolar * 0.5));
 
     // --- skriving: input + feedback (softclip = teipmetning + runaway-beskyttelse) ---
-    const float fbGain = jlimit (0.0f, 0.98f, p.fb
-        + (p.lfoTarget == (int) LfoTarget::Feedback ? lfoBipolar * 0.4f : 0.0f));
+    const float fbGain = jlimit (0.0f, 0.98f, p.fb);
     // sikkerhetsavstand brukes aktivt: når hodene nærmer seg (dMod -> 0), fades
     // feedback ut — ellers ringer sløyfen på Nyquist ved kort loop + høy ratio
     const float fbScale = (float) jlimit (0.0, 1.0, (dMod - xf) / jmax (1.0, minD - xf));
     const float age = jlimit (0.0f, 1.0f, p.age);
     // demping i feedback: LP ved dampHz skalert av alder + global master-demping
     const double dampHz = jlimit (40.0, sr * 0.49,
-        (double) p.dampHz * (1.0 - 0.75 * age)
-        * (p.lfoTarget == (int) LfoTarget::Damping ? (1.0 + (double) lfoBipolar * 0.8) : 1.0));
+        (double) p.dampHz * (1.0 - 0.75 * age));
     // Q=0.5 i feedback-LP: ingen egenringing (Q=0.707 ringer på cutoff og skriver
     // HF inn i loopen via feedback — hørbart som sprake ved høy ratio/kort loop)
     fbLp.setLowpass (dampHz, sr, 0.5);
@@ -267,12 +225,9 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     outSm2 += (float) outA * (outSm1 - outSm2);
     y = outSm2;
 
-    // --- utgangsgain (+ LFO-volum), equal-power pan ---
-    float og = jlimit (0.0f, 1.25f, p.outGain);
-    if (p.lfoTarget == (int) LfoTarget::Volume)
-        og *= jmax (0.0f, 1.0f - p.lfoDepth + lfoV);
-    float pan = jlimit (-1.0f, 1.0f, p.pan
-        + (p.lfoTarget == (int) LfoTarget::Pan ? lfoBipolar : 0.0f));
+    // --- utgangsgain, equal-power pan ---
+    const float og = jlimit (0.0f, 1.25f, p.outGain);
+    const float pan = jlimit (-1.0f, 1.0f, p.pan);
     const float ang = (float) ((pan + 1.0) * M_PI / 4.0);
     const float gl = std::cos (ang) * og, gr = std::sin (ang) * og;
     outL += y * gl;
@@ -284,12 +239,18 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     // ved ~1x: hold avstanden på dTarget (delaytid); ellers fri varispeed-sveip.
     // Bruk SIGNERT avstand (mod L, sentrert rundt 0) — rå wPos-rPos hopper med én
     // loop hver gang et hode wrapper, som ga et pitch-hikk per loop ("bølger").
+    // Feilen (dTarget - dSigned) wrappes også til [-L/2, L/2): ellers blir
+    // korreksjonen ~L/(0.03*sr) når dMod ligger nær L/2 på "feil" side, og
+    // lesehodet hopper hundrevis av samples på ett sample = kræsj ved pitch-drag.
     double adv = ratio;
     if (std::abs (ratio - 1.0) < 0.02)
     {
         double dSigned = dMod;
         if (dSigned > loopLen * 0.5) dSigned -= loopLen;
-        adv += (dTarget - dSigned) / (0.03 * sr); // myk glid, ~30 ms
+        double err = dTarget - dSigned;
+        if (err >  loopLen * 0.5) err -= loopLen;
+        if (err < -loopLen * 0.5) err += loopLen;
+        adv += jlimit (-0.5, 0.5, err / (0.03 * sr)); // myk glid, ~30 ms, begrenset
     }
     wPos = std::fmod (wPos + 1.0, loopLen);
     rPos = std::fmod (rPos + adv, loopLen);
@@ -311,21 +272,11 @@ void ResonatorEngine::reset()
         d.reset();
 }
 
-void ResonatorEngine::noteOn()
-{
-    for (auto& d : decks)
-        d.randomizeLfoPhases();
-}
-
 void ResonatorEngine::processBlock (const juce::AudioBuffer<float>& in,
                                     juce::AudioBuffer<float>& out,
                                     const DeckParams* targets,
-                                    const GlobalParams& g,
-                                    bool noteOnFlag)
+                                    const GlobalParams& g)
 {
-    if (noteOnFlag)
-        noteOn();
-
     const int n = jmin (out.getNumSamples(), in.getNumSamples());
     const int nch = jmax (1, jmin (2, in.getNumChannels()));
     const int active = jlimit (1, kMaxDecks, g.activeDecks);

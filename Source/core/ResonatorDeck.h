@@ -22,28 +22,25 @@ namespace tr {
 //    fades lesingen over til "ferskt" signal (input+fb) slik at det aldri klikker.
 //  - Kubisk Hermite-interpolering ved varispeed.
 //  - Wow/flutter på lesehastighet, hiss og demping styrt av "alder".
-//  - Én LFO per deck (mål: volum/pitch/loop/feedback/demping/pan).
+//  - Looplengde kan synkroniseres til host-tempo (LoopDiv) — ellers fri (sekunder).
+//  - Ingen egen LFO i pluginen (bruk DAW-ens modulatorer — f.eks. Bitwig LFO).
 //
 // Hele kjernen er headless (kun juce_audio_basics) slik at den kan enhetstestes
 // og CPU-benches uten GUI — samme mønster som transformator_core_tests.
 //==============================================================================
 
-// LFO-mål (rekkefølge = choice-param i GUI)
-enum class LfoTarget : int { None = 0, Volume, Pitch, Loop, Feedback, Damping, Pan, NumTargets };
-// LFO-bølgeformer
-enum class LfoWave : int { Sine = 0, Triangle, Exp, RandomStep, NumWaves };
-// Tempo-synkroniserte divisjoner (i slag, 1/4 = 1 slag)
-enum class LfoDiv : int {
-    Q = 0, E, S, T,           // 1/4, 1/8, 1/16, 1/32
-    Qdot, Edot, Sdot,         // punkterte 1/4, 1/8, 1/16
-    Qtri, Etri, Stri,         // trioler 1/4, 1/8, 1/16
+// Tempo-synkroniserte loop-divisjoner (i slag, 1/4-note = 1 slag)
+enum class LoopDiv : int {
+    W = 0, H, Q, E, S, T,            // 2/1, 1/1, 1/4, 1/8, 1/16, 1/32
+    Qdot, Edot, Sdot,                // punkterte 1/4, 1/8, 1/16
+    Qtri, Etri, Stri,                // trioler 1/4, 1/8, 1/16
     NumDivs
 };
 // Returnerer divisjon i slag (1/4-note = 1)
-inline double lfoDivBeats (LfoDiv d)
+inline double loopDivBeats (LoopDiv d)
 {
-    static const double beats[] = { 1.0, 0.5, 0.25, 0.125, 1.5, 0.75, 0.375, 2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0 };
-    return beats[(int) d < (int) LfoDiv::NumDivs ? (int) d : 0];
+    static const double beats[] = { 8.0, 4.0, 1.0, 0.5, 0.25, 0.125, 1.5, 0.75, 0.375, 2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0 };
+    return beats[(int) d < (int) LoopDiv::NumDivs ? (int) d : 2];
 }
 
 // Alle per-deck-parametre (rå målverdier — engine glatter dem klikkfritt)
@@ -63,13 +60,8 @@ struct DeckParams
     float sat = 0.15f;       // ekstra metning/drive 0..1 (clean resonans -> distortion)
     float wow = 0.05f;       // wow/flutter-dybde 0..1 (lav default = mindre "bølger")
     float wowRate = 0.8f;    // wow/flutter-hastighet (Hz, skalerer 0.8 Hz-komponenten)
-    int   lfoTarget = 0;     // LfoTarget
-    float lfoRate = 0.2f;    // Hz (når sync av)
-    bool  lfoSync = false;   // tempsynk
-    int   lfoDiv = 0;        // LfoDiv (når sync på)
-    float lfoDepth = 0.0f;   // 0..1
-    int   lfoWave = 0;       // LfoWave
-    float lfoPhase = 0.0f;   // 0..1 (randomiseres ved note-on)
+    bool  loopSync = false;  // looplengde synkronisert til tempo (loopDiv) — ellers fri loopSec
+    int   loopDiv = 2;       // LoopDiv (når loopSync på)
 };
 
 struct GlobalParams
@@ -90,7 +82,6 @@ class ResonatorDeck
 public:
     void prepare (double sampleRate, int maxLoopSamples);
     void reset();
-    void randomizeLfoPhases();
     void beginBlock (int len);  // starter koeffisient-gliding for blokken
     float takePeakDb();          // les og nullstill blokkens peak (for måler)
     // Looplengde (buffer-størrelse) i samples — resizable med keep (som
@@ -133,8 +124,7 @@ private:
     double loopLen = 0.0;        // aktiv looplengde L i samples (<= maxLoop)
     double dTarget = 1.0;        // ønsket avstand mellom hodene ved 1x (L/2)
     double lastRatio = 1.0;
-    double wowT = 0.0, lfoPhase = 0.0;
-    float lfoRand = 0.0f;
+    double wowT = 0.0;
     float fbPrev = 0.0f;         // forrige sample sin feedback (1-sample sløyfe)
     float writeSm = 0.0f;        // én-pols båndbegrensning på skrivesløyfen (~10 kHz)
     double writeA = 0.3;         // koeffisient for writeSm (settes i prepare)
@@ -158,15 +148,12 @@ public:
 
     void prepare (double sampleRate, int maxBlockSamples);
     void reset();
-    void noteOn(); // tilfeldig starfase på alle LFO-er ved notestart
 
-    // targets: kMaxDecks DeckParams (kun activeDecks brukes). noteOnFlag trigges
-    // randomisering av LFO-fase inne i blokken.
+    // targets: kMaxDecks DeckParams (kun activeDecks brukes).
     void processBlock (const juce::AudioBuffer<float>& in,
                        juce::AudioBuffer<float>& out,
                        const DeckParams* targets,
-                       const GlobalParams& g,
-                       bool noteOnFlag);
+                       const GlobalParams& g);
 
     std::array<ResonatorDeck, (size_t) kMaxDecks> decks;
     std::atomic<float> masterPeakDb { -200.0f };
