@@ -180,12 +180,16 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     const float fbFiltered = fbLpMaster.process (fbLp.process (fbPrev));
     const float sat = jlimit (0.0f, 1.0f, p.sat);
     const float satDrive = 1.0f + age * 2.5f + sat * 4.0f;   // alder + SAT-knob gir metning
-    const float fb = fbGain * fbScale * std::tanh (fbFiltered * satDrive);
+    // VIKTIG: tanh(d*x) har småsignal-gain d — uten /satDrive blir sløyfegain
+    // fb*satDrive > 1 og loopen selv-svinger (evig ringing etter input stopper).
+    // tanh(d*x)/d gir unity småsignal-gain og myk klipping ved høye nivåer.
+    const float fb = fbGain * fbScale * std::tanh (fbFiltered * satDrive) / satDrive;
     dbgFb = fb;
     const float fresh = in + fb;                             // det som skrives akkurat nå
-    // myk begrensning i sløyfen + båndbegrensning på skriving (hindrer at
-    // tanh-klipping legger HF i loopen, som leses tilbake som klikk/sprake)
-    const float clipped = std::tanh (fresh * (1.0f + age * 1.0f + sat * 6.0f));
+    // myk begrensning i sløyfen (unity småsignal-gain, samme normalisering) +
+    // båndbegrensning på skriving (hindrer at klipping legger HF i loopen)
+    const float wDrive = 1.0f + age * 1.0f + sat * 6.0f;
+    const float clipped = std::tanh (fresh * wDrive) / wDrive;
     writeSm += (float) writeA * (clipped - writeSm);
     const int wi = ((int) std::fmod (wPos, loopLen) + L) % L;
     buf[(size_t) wi] = writeSm;

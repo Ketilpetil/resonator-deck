@@ -381,6 +381,28 @@ int main()
         check (! hasNaN (buf), "ingen NaN i stillhetstest");
     }
 
+    // --- 1l. Tail skal dø ut: Harmonic Bloom, 0.5 s input -> stillhet -----------
+    // (regresjon: tanh uten normalisering ga sløyfegain > 1 -> evig ringing)
+    {
+        const double sr = 48000.0;
+        ResonatorEngine eng;
+        eng.prepare (sr, 512);
+        const auto& preset = kFactoryPresets[0]; // Harmonic Bloom
+        DeckParams t[ResonatorEngine::kMaxDecks];
+        for (int i = 0; i < ResonatorEngine::kMaxDecks; ++i)
+            t[i] = preset.decks[(size_t) i];
+        GlobalParams g; g.mix = 1.0f; g.activeDecks = preset.numActive; g.bpm = 120.0;
+        render (eng, sr, 6.0, t, g, buf, [] (double tt) { return tt < 0.5 ? (float) std::sin (2.0 * M_PI * 220.0 * tt) * 0.5f : 0.0f; });
+        double e = 0.0;
+        for (int i = 5 * 48000; i < 6 * 48000; ++i) // siste sekundet, lenge etter input
+            e += (double) buf.getSample (0, i) * buf.getSample (0, i);
+        const double rms = std::sqrt (e / 48000.0);
+        const double db = rms > 1e-9 ? 20.0 * std::log10 (rms) : -200.0;
+        std::printf ("       tail: RMS i sekund 5-6 etter input-stopp (Harmonic Bloom): %.1f dB\n", db);
+        check (db < -50.0, "tail dør ut etter input stopper (ikke selv-svingning)");
+        check (! hasNaN (buf), "ingen NaN i tail-test");
+    }
+
     // --- 2. CPU-benchmark: 8 decker @ 96 kHz ----------------------------------
     {
         const double sr = 96000.0;
