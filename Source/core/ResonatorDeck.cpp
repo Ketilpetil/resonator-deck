@@ -230,8 +230,9 @@ void ResonatorDeck::processSample (float in, float& outL, float& outR,
     const float pan = jlimit (-1.0f, 1.0f, p.pan);
     const float ang = (float) ((pan + 1.0) * M_PI / 4.0);
     const float gl = std::cos (ang) * og, gr = std::sin (ang) * og;
-    outL += y * gl;
-    outR += y * gr;
+    const float sgn = p.pol < 0.5f ? -1.0f : 1.0f; // fasevending per deck
+    outL += y * gl * sgn;
+    outR += y * gr * sgn;
 
     peak = jmax (peak, std::fabs (y));
 

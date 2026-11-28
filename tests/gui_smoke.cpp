@@ -77,7 +77,7 @@ int main()
                  sliders, buttons, combos, labels);
     check (sliders >= 8 * 8 + 2, "minst 8 sliders per deck (inkl PITCH) + mix/morph");
     check (combos >= 9, "preset-combo + loop-div per deck");
-    check (buttons >= 10, "A/B + deck ON/SYNC/SNAP-toggles");
+    check (buttons >= 10, "A/B + INV ALL/SAVE + deck ON/SNAP/POL/SYNC-toggles");
 
     // alle combos skal ha minst ett valg (ikke tom nedtrekksmeny)
     int emptyCombos = 0, totalCombos = 0;
@@ -206,6 +206,29 @@ int main()
         // (vi kan ikke lese targets direkte — sjekk via param og en indirekte måling)
         check (std::fabs (p->param ("d0_loopsync") - 1.0f) < 1e-3f && p->paramInt ("d0_loopdiv") == (int) tr::LoopDiv::Q,
                "loopsync/loopdiv-parametre setter og leser tilbake");
+    }
+
+    // --- bruker-presets: lagre med navn, last inn, state-roundtrip -------------
+    {
+        check (p->getNumUserPresets() == 0, "starter uten bruker-presets");
+        if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (p->apvts->getParameter ("d0_ratio")))
+            par->setValueNotifyingHost (par->convertTo0to1 (2.5f));
+        p->saveUserPreset ("Test Preset");
+        check (p->getNumUserPresets() == 1 && p->getUserPresetName (0) == "Test Preset",
+               "bruker-preset lagret med navn");
+        if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (p->apvts->getParameter ("d0_ratio")))
+            par->setValueNotifyingHost (par->convertTo0to1 (1.0f));
+        p->loadUserPreset (0);
+        check (std::fabs (p->param ("d0_ratio") - 2.5f) < 1e-3f, "bruker-preset lastet inn igjen (ratio=2.5)");
+
+        // state roundtrip: bruker-presets skal følge med getState/setState
+        juce::MemoryBlock mb;
+        p->getStateInformation (mb);
+        std::unique_ptr<juce::AudioProcessor> proc2 (createPluginFilter());
+        auto* p2 = dynamic_cast<ResonatorDeckAudioProcessor*> (proc2.get());
+        p2->setStateInformation (mb.getData(), (int) mb.getSize());
+        check (p2->getNumUserPresets() == 1 && p2->getUserPresetName (0) == "Test Preset",
+               "bruker-preset overlever state roundtrip (getState/setState)");
     }
 
     // lagre PNG for manuell inspeksjon

@@ -107,6 +107,8 @@ public:
         editor.addToggle (*this, pf + "on", "ON", theme::amber);
         pitchSlider = &editor.addRotary (*this, pf + "ratio", "PITCH"); // egen pitch-knob på raden
         pitchSlider->addListener (this);
+        editor.addToggle (*this, pf + "snapsemi", "SNAP", theme::amberHot);
+        editor.addToggle (*this, pf + "polinv", "POL", theme::brick);   // fasevending per deck
         editor.addRotary (*this, pf + "loop",   "LOOP");
         editor.addRotary (*this, pf + "fb",     "FB");
         editor.addRotary (*this, pf + "damp",   "DAMP");
@@ -116,7 +118,6 @@ public:
         editor.addRotary (*this, pf + "sat",    "SAT");
         editor.addToggle (*this, pf + "loopsync", "SYNC", theme::amberHot);
         editor.addCombo  (*this, pf + "loopdiv");
-        editor.addToggle (*this, pf + "snapsemi", "SNAP", theme::amberHot);
     }
 
     // SNAP på + bruker drar PITCH -> lås til nærmeste halvtone (12/oktav)
@@ -218,7 +219,7 @@ public:
         auto r = getLocalBounds().reduced (4);
         // samle kontrollene i opprettelsesrekkefølge
         std::vector<Knob*> knobs;
-        juce::Button* onB = nullptr; juce::Button* syncB = nullptr; juce::Button* snapB = nullptr;
+        juce::Button* onB = nullptr; juce::Button* snapB = nullptr; juce::Button* polB = nullptr; juce::Button* syncB = nullptr;
         juce::ComboBox* divC = nullptr;
         for (auto* c : getChildren())
         {
@@ -226,26 +227,28 @@ public:
             else if (auto* b = dynamic_cast<juce::Button*> (c))
             {
                 if (onB == nullptr) onB = b;
-                else if (syncB == nullptr) syncB = b;
-                else snapB = b;
+                else if (snapB == nullptr) snapB = b;
+                else if (polB == nullptr) polB = b;
+                else syncB = b;
             }
             else if (auto* cb = dynamic_cast<juce::ComboBox*> (c)) divC = cb;
         }
         if (onB != nullptr)
             onB->setBounds (r.getX() + 4, r.getY() + 18, 26, 16); // ON i venstre felt
 
-        // rad: PITCH, LOOP, SYNC, DIV, FB, DAMP, BP-Q, OUT, PAN, SAT — SYNC/DIV rett ved LOOP
+        // rad: PITCH, SNAP, POL, LOOP, SYNC, DIV, FB, DAMP, BP-Q, OUT, PAN, SAT
         int x = r.getX() + 266;
         const int rightLim = r.getRight() - 18; // LED-måler helt høyre
-        const int syncW = 44, divW = 84, snapW = 44, gap = 3;
+        const int syncW = 44, divW = 84, snapW = 40, polW = 36, gap = 3;
         const int nKnobs = (int) knobs.size(); // 8
-        const int nExtra = (syncB != nullptr) + (divC != nullptr) + (snapB != nullptr);
-        const int kw = juce::jmax (30, (rightLim - x - syncW - divW - snapW - (nKnobs + nExtra) * gap) / nKnobs);
+        const int extraW = snapW + polW + syncW + divW;
+        const int kw = juce::jmax (30, (rightLim - x - extraW - (nKnobs + 4) * gap) / nKnobs);
         const int midY = r.getY() + r.getHeight() / 2 - 9;
         auto placeKnob = [&] (int i) { knobs[(size_t) i]->setBounds (x, r.getY(), kw, r.getHeight()); x += kw + gap; };
         auto placeSmall = [&] (juce::Component* c, int w) { c->setBounds (x, midY, w, 18); x += w + gap; };
         if (nKnobs >= 1) placeKnob (0);                             // PITCH
-        if (snapB != nullptr) placeSmall (snapB, snapW);            // SNAP rett ved siden av PITCH
+        if (snapB != nullptr) placeSmall (snapB, snapW);            // SNAP ved PITCH
+        if (polB != nullptr)  placeSmall (polB, polW);              // POL (fasevending)
         if (nKnobs >= 2) placeKnob (1);                             // LOOP
         if (syncB != nullptr) placeSmall (syncB, syncW);            // SYNC rett etter LOOP
         if (divC != nullptr)  placeSmall (divC, divW);              // DIV
@@ -386,11 +389,46 @@ ResonatorDeckEditor::ResonatorDeckEditor (ResonatorDeckAudioProcessor& p)
     setLookAndFeel (laf.get());
 
     addAndMakeVisible (presetCombo);
-    for (int i = 0; i < (int) kFactoryPresets.size(); ++i)
-        presetCombo.addItem (kFactoryPresets[(size_t) i].name, i + 1);
-    presetCombo.setSelectedId (proc.currentPreset + 1, juce::dontSendNotification);
+    rebuildPresetCombo();
     presetCombo.addListener (this);
-    presetCombo.setTooltip ("Preset - pitchforholdstabel, gain og demping per deck");
+    presetCombo.setTooltip ("Preset - factory + your saved presets");
+
+    // fasevender alle decks (individuell POL per rad)
+    addAndMakeVisible (btnInvAll);
+    theme::styleToggle (btnInvAll, theme::brick);
+    btnInvAll.setTooltip ("Flip polarity (phase invert) on ALL decks");
+    btnInvAll.onClick = [this]
+    {
+        for (int d = 0; d < kMaxDecks; ++d)
+            if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (
+                    proc.apvts->getParameter (ResonatorDeckAudioProcessor::deckPrefix (d) + "polinv")))
+                par->setValueNotifyingHost (par->convertTo0to1 (par->getValue() > 0.5f ? 0.0f : 1.0f));
+    };
+
+    // lagre nåværende tilstand som bruker-preset med eget navn
+    addAndMakeVisible (btnSave);
+    theme::styleToggle (btnSave, theme::amber);
+    btnSave.setTooltip ("Save current state as a user preset (custom name)");
+    btnSave.onClick = [this]
+    {
+        auto* w = new juce::AlertWindow ("Save user preset", "Preset name:", juce::MessageBoxIconType::NoIcon);
+        w->addTextEditor ("name", "My Preset");
+        w->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int result)
+        {
+            if (result == 1)
+            {
+                const auto name = w->getTextEditorContents ("name").trim();
+                if (name.isNotEmpty())
+                {
+                    proc.saveUserPreset (name);
+                    rebuildPresetCombo();
+                    presetCombo.setSelectedId (1000 + proc.getNumUserPresets() - 1, juce::sendNotification);
+                }
+            }
+        }), true); // deleteWhenDismissed
+    };
 
     addAndMakeVisible (btnA);
     btnA.setTooltip ("Lagre nåværende tilstand som A");
@@ -504,10 +542,32 @@ juce::Slider& ResonatorDeckEditor::addFader (juce::Component& parent, const juce
     return ref;
 }
 
+void ResonatorDeckEditor::rebuildPresetCombo()
+{
+    const int prevSel = presetCombo.getSelectedId();
+    presetCombo.clear();
+    for (int i = 0; i < (int) kFactoryPresets.size(); ++i)
+        presetCombo.addItem (kFactoryPresets[(size_t) i].name, i + 1);
+    const int nUser = proc.getNumUserPresets();
+    if (nUser > 0)
+    {
+        presetCombo.addSeparator();
+        for (int i = 0; i < nUser; ++i)
+            presetCombo.addItem ("* " + proc.getUserPresetName (i), 1000 + i + 1);
+    }
+    presetCombo.setSelectedId (prevSel > 0 ? prevSel : proc.currentPreset + 1, juce::dontSendNotification);
+}
+
 void ResonatorDeckEditor::comboBoxChanged (juce::ComboBox* cb)
 {
     if (cb == &presetCombo)
-        proc.loadPreset (cb->getSelectedId() - 1);
+    {
+        const int id = cb->getSelectedId();
+        if (id >= 1000)
+            proc.loadUserPreset (id - 1000 - 1);
+        else if (id > 0)
+            proc.loadPreset (id - 1);
+    }
 }
 
 //==============================================================================
@@ -555,13 +615,15 @@ void ResonatorDeckEditor::resized()
     presetCombo.setBounds (top.getX() + 216, top.getY() + 8, 190, 22);
     btnA.setBounds (top.getX() + 414, top.getY() + 8, 34, 22);
     btnB.setBounds (top.getX() + 452, top.getY() + 8, 34, 22);
-    morphS.setBounds (top.getX() + 494, top.getY() + 12, 130, 14);
-    morphL.setBounds (top.getX() + 494, top.getY() + 28, 130, 10);
+    morphS.setBounds (top.getX() + 494, top.getY() + 12, 110, 14);
+    morphL.setBounds (top.getX() + 494, top.getY() + 28, 110, 10);
+    btnInvAll.setBounds (top.getX() + 612, top.getY() + 8, 62, 22);
+    btnSave.setBounds (top.getX() + 680, top.getY() + 8, 56, 22);
 
     // globale kontroller høyre side (5 rotaries: WET/DRY, IN, OUT, M-DAMP, DECKS)
-    globalHead.setBounds (top.getRight() - 510, top.getY() + 4, 200, 10);
-    int gx = top.getRight() - 500;
-    const int gw = 84;
+    globalHead.setBounds (top.getRight() - 424, top.getY() + 4, 200, 10);
+    int gx = top.getRight() - 416;
+    const int gw = 82;
     for (auto& c : getChildren())
     {
         if (auto* k = dynamic_cast<Knob*> (c))

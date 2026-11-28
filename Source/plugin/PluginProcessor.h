@@ -60,6 +60,13 @@ public:
     bool snapshotAValid = false, snapshotBValid = false;
     int currentPreset = 0;
 
+    // --- bruker-presets (lagres i plugin-state, egne navn) ---
+    int getNumUserPresets() const { return userPresets.getNumChildren(); }
+    juce::String getUserPresetName (int index) const;
+    void saveUserPreset (const juce::String& name);   // lagrer nåværende APVTS-state
+    void loadUserPreset (int index);                  // laster inn i APVTS + aktiv snapshot
+    juce::ValueTree userPresets { "USERPRESETS" };
+
     std::unique_ptr<juce::AudioProcessorValueTreeState> apvts;
     ResonatorEngine engine;
 

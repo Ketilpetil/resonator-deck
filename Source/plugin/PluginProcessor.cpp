@@ -16,7 +16,7 @@ static const char* kDeckFloatParams[] = {
     "ratio", "cents", "loop", "fb", "damp", "bpoff", "bpq", "out", "pan", "age",
     "sat", "wow", "wowrate"
 };
-static const char* kDeckIntParams[] = { "on", "loopsync", "loopdiv", "snapsemi" };
+static const char* kDeckIntParams[] = { "on", "loopsync", "loopdiv", "snapsemi", "polinv" };
 
 // noteverdier for loop-sync (samme rekkefølge som LoopDiv i kjernen)
 static const juce::StringArray kLoopDivNames()
@@ -73,6 +73,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ResonatorDeckAudioProcessor:
         addB (p + "loopsync", "Loop tempo sync", false);
         addChoice (p + "loopdiv", "Loop sync division", kLoopDivNames(), 2);
         addB (p + "snapsemi", "Pitch snap to semitones", false);
+        addB (p + "polinv", "Polarity invert (phase)", false);
     }
 
     // globale
@@ -202,6 +203,7 @@ void ResonatorDeckAudioProcessor::applyParamsToEngine()
         t.bpQ      = eff (p + "bpq");
         t.outGain  = eff (p + "out");
         t.pan      = eff (p + "pan");
+        t.pol      = eff (p + "polinv") > 0.5f ? -1.0f : 1.0f;
         t.age      = eff (p + "age");
         t.sat      = eff (p + "sat");
         t.wow      = eff (p + "wow");
@@ -292,6 +294,42 @@ void ResonatorDeckAudioProcessor::setCurrentProgram (int index)
     loadPreset (index);
 }
 
+//==============================================================================
+// Bruker-presets: hver preset er et ValueTree-barn med "name" + alle param-id-er.
+juce::String ResonatorDeckAudioProcessor::getUserPresetName (int index) const
+{
+    return userPresets.getChild (index).getProperty ("name").toString();
+}
+
+void ResonatorDeckAudioProcessor::saveUserPreset (const juce::String& name)
+{
+    juce::ValueTree p ("P");
+    p.setProperty ("name", name, nullptr);
+    for (const auto& id : allParamIds)
+        p.setProperty (id, param (id), nullptr);
+    // behold maks 32 bruker-presets (fjern eldste)
+    while (userPresets.getNumChildren() >= 32)
+        userPresets.removeChild (0, nullptr);
+    userPresets.addChild (p, -1, nullptr);
+}
+
+void ResonatorDeckAudioProcessor::loadUserPreset (int index)
+{
+    auto p = userPresets.getChild (index);
+    if (! p.isValid())
+        return;
+    auto* ap = apvts.get();
+    for (const auto& id : allParamIds)
+        if (auto* par = dynamic_cast<juce::RangedAudioParameter*> (ap->getParameter (id)))
+            if (p.hasProperty (id))
+                par->setValueNotifyingHost (par->convertTo0to1 ((float) p.getProperty (id)));
+    // oppdater aktiv snapshot slik at A/B-morph starter fra bruker-presetten
+    const float morph = param ("morph");
+    juce::SpinLock::ScopedLockType lock (snapshotLock);
+    if (morph <= 0.5f) { captureSnapshotLocked (snapA); snapshotAValid = true; }
+    else               { captureSnapshotLocked (snapB); snapshotBValid = true; }
+}
+
 const juce::String ResonatorDeckAudioProcessor::getProgramName (int index)
 {
     if (index >= 0 && index < (int) kFactoryPresets.size())
@@ -322,6 +360,7 @@ void ResonatorDeckAudioProcessor::getStateInformation (juce::MemoryBlock& destDa
     snap.setProperty ("aValid", snapshotAValid, nullptr);
     snap.setProperty ("bValid", snapshotBValid, nullptr);
     state.appendChild (snap, nullptr);
+    state.appendChild (userPresets, nullptr); // bruker-presets med navn følger med i state
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -347,6 +386,11 @@ void ResonatorDeckAudioProcessor::setStateInformation (const void* data, int siz
             snapshotAValid = (bool) snaps.getProperty ("aValid", false);
             snapshotBValid = (bool) snaps.getProperty ("bValid", false);
             state.removeChild (snaps, nullptr);
+        }
+        if (auto ups = state.getChildWithName ("USERPRESETS"); ups.isValid())
+        {
+            userPresets = ups;
+            state.removeChild (ups, nullptr);
         }
         apvts->replaceState (state);
     }

@@ -152,7 +152,7 @@ int main()
 
     // --- 1d. Presetter laster og er konsistente --------------------------------
     {
-        check ((int) kFactoryPresets.size() == 14, "14 factory-presetter definert (8 originale + 6 nye)");
+        check ((int) kFactoryPresets.size() == 18, "18 factory-presetter definert (8 originale + 10 nye)");
         bool allNamed = true;
         for (const auto& p : kFactoryPresets)
             allNamed = allNamed && p.name.isNotEmpty() && p.numActive >= 1 && p.numActive <= 8;
@@ -328,6 +328,31 @@ int main()
         check (std::fabs (snapRatioToSemitone (4.5f) - 4.0f) < 1e-4f
             && std::fabs (snapRatioToSemitone (0.24f) - 0.25f) < 1e-4f,
                "snap: clampes til [0.25, 4] (ikke utenfor range)");
+    }
+
+    // --- 1j. Fasevending (pol=-1) skal gi eksakt invertert signal --------------
+    {
+        const double sr = 48000.0;
+        auto renderPol = [&] (float pol) -> juce::AudioBuffer<float>
+        {
+            ResonatorEngine eng;
+            eng.prepare (sr, 512);
+            DeckParams t[ResonatorEngine::kMaxDecks] {};
+            t[0].on = 1.0f; t[0].ratio = 1.5f; t[0].loopSec = 0.3f; t[0].fb = 0.6f;
+            t[0].outGain = 0.9f; t[0].bpOff = 0.0f; t[0].age = 0.0f; t[0].wow = 0.0f;
+            t[0].pol = pol;
+            GlobalParams g; g.mix = 1.0f; g.activeDecks = 1;
+            juce::AudioBuffer<float> o;
+            render (eng, sr, 2.0, t, g, o, [] (double tt) { return (float) std::sin (2.0 * M_PI * 330.0 * tt) * 0.5f; });
+            return o;
+        };
+        auto a = renderPol (1.0f);
+        auto b = renderPol (-1.0f);
+        double maxSum = 0.0;
+        for (int i = 48000; i < a.getNumSamples(); ++i) // etter oppvarming
+            maxSum = juce::jmax (maxSum, (double) std::fabs (a.getSample (0, i) + b.getSample (0, i)));
+        std::printf ("       fasevending: max |normal + invertert| = %.2e\n", maxSum);
+        check (maxSum < 1e-4, "pol=-1 gir eksakt fasevendt utgang (a + (-a) ≈ 0)");
     }
 
     // --- 2. CPU-benchmark: 8 decker @ 96 kHz ----------------------------------

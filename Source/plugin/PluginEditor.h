@@ -49,8 +49,11 @@ private:
     // topp-rad
     juce::ComboBox presetCombo;
     juce::TextButton btnA { "A" }, btnB { "B" };
+    juce::TextButton btnInvAll { "INV ALL" };  // fasevender alle decks
+    juce::TextButton btnSave { "SAVE" };       // lagre bruker-preset med navn
     juce::Slider morphS { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label morphL { {}, "MORPH" };
+    void rebuildPresetCombo();                 // factory + bruker-presets i comboen
     // (tittel tegnes i paint — ikke eget label, unngår dobbel-tegning)
 
     // global-seksjon (WET/DRY er en rotary-knob sammen med IN/OUT/DAMP/DECKS)

@@ -11,7 +11,7 @@ static float bpFor (float ratio, float loopSec, float targetHz)
     return std::clamp (targetHz / base, 0.25f, 64.0f);
 }
 
-const std::array<Preset, 14> kFactoryPresets = { {
+const std::array<Preset, 18> kFactoryPresets = { {
     // 1. Harmonic Bloom — harmonisk serie 1..5, bløt demping, moderat gain
     [] {
         Preset p; p.name = "Harmonic Bloom"; p.numActive = 5;
@@ -150,6 +150,41 @@ const std::array<Preset, 14> kFactoryPresets = { {
         const float loops[4] = { 0.08f, 0.11f, 0.16f, 0.22f };
         for (int i = 0; i < 4; ++i)
             p.decks[(size_t) i] = makeDeck (1.0f, (i - 1.5f) * 2.0f, loops[i], 0.30f, 4500.0f, 2.5f, 0.55f, (i - 1.5f) * 0.55f, 0.35f, 0.05f, 0.25f);
+        return p;
+    }(),
+    // 15. Sub Bloom — sub-aktig: 0.5x/0.25x + 1x/2x, lange looper, mørk demping
+    [] {
+        Preset p; p.name = "Sub Bloom"; p.numActive = 4;
+        const float ratios[4] = { 0.5f, 0.25f, 1.0f, 2.0f };
+        const float loops[4]  = { 1.5f, 2.2f, 1.0f, 0.8f };
+        for (int i = 0; i < 4; ++i)
+            p.decks[(size_t) i] = makeDeck (ratios[i], (i - 1.5f) * 2.0f, loops[i], 0.50f, 1500.0f, 3.0f, 0.7f, (i - 1.5f) * 0.5f, 0.4f, 0.03f, 0.2f);
+        return p;
+    }(),
+    // 16. Fifth Stack — rene femter: 1, 1.5, 2, 3 — varm, orgel-aktig resonans
+    [] {
+        Preset p; p.name = "Fifth Stack"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.5f, 2.0f, 3.0f };
+        for (int i = 0; i < 4; ++i)
+            p.decks[(size_t) i] = makeDeck (ratios[i], 0.0f, 0.40f, 0.55f, 8000.0f, 5.0f, 0.6f, (i - 1.5f) * 0.5f, 0.25f, 0.04f, 0.15f);
+        return p;
+    }(),
+    // 17. Night Tape — mørk, nattlig teip: små detuner, lav demping, mer metning og alder
+    [] {
+        Preset p; p.name = "Night Tape"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.007f, 0.993f, 2.002f };
+        const float loops[4]  = { 0.9f, 1.4f, 1.9f, 2.2f };
+        for (int i = 0; i < 4; ++i)
+            p.decks[(size_t) i] = makeDeck (ratios[i], (i - 1.5f) * 4.0f, loops[i], 0.62f, 3000.0f, 3.0f, 0.6f, (i - 1.5f) * 0.6f, 0.6f, 0.15f, 0.5f);
+        return p;
+    }(),
+    // 18. Stereo Wash — bred vask: wide pan, lett detune, moderat fb, lys demping
+    [] {
+        Preset p; p.name = "Stereo Wash"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.003f, 0.997f, 1.5f };
+        const float loops[4]  = { 0.6f, 0.85f, 1.1f, 1.4f };
+        for (int i = 0; i < 4; ++i)
+            p.decks[(size_t) i] = makeDeck (ratios[i], 0.0f, loops[i], 0.45f, 11000.0f, 3.0f, 0.55f, (i - 1.5f) * 0.85f, 0.2f, 0.03f, 0.1f);
         return p;
     }(),
 } };
