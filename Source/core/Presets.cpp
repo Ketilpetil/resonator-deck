@@ -1,0 +1,126 @@
+#include "Presets.h"
+
+namespace tr {
+
+// LFO-hjelpere for presettene (holder det til 1-2 modulasjonsmål per preset)
+static DeckParams withLfo (DeckParams d, int target, float rate, bool sync, int div,
+                           float depth, int wave, float phase = -1.0f)
+{
+    d.lfoTarget = target;
+    d.lfoRate = rate;
+    d.lfoSync = sync;
+    d.lfoDiv = div;
+    d.lfoDepth = depth;
+    d.lfoWave = wave;
+    d.lfoPhase = phase < 0.0f ? (float) ((target * 37 + 11) % 100) / 100.0f : phase; // "tilfeldig" startfase
+    return d;
+}
+
+const std::array<Preset, 8> kFactoryPresets = { {
+    // 1. Harmonic Bloom — harmonisk serie 1..5, bløt demping, moderat gain
+    [] {
+        Preset p; p.name = "Harmonic Bloom"; p.numActive = 5;
+        const float ratios[5] = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f };
+        for (int i = 0; i < 5; ++i)
+        {
+            auto d = makeDeck (ratios[i], 0.0f, 0.25f, 0.55f, 9000.0f, 4.0f, 0.5f, (i - 2) * 0.4f, 0.25f);
+            p.decks[(size_t) i] = i == 0
+                ? withLfo (d, (int) LfoTarget::Volume, 0.10f, false, 0, 0.3f, (int) LfoWave::Sine)
+                : d;
+        }
+        return p;
+    }(),
+    // 2. Bell Plate — klokke/inharmonisk 1, 2.76, 5.40, 8.93, metallisk
+    [] {
+        Preset p; p.name = "Bell Plate"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 2.76f, 5.40f, 8.93f };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto d = makeDeck (ratios[i], 0.0f, 0.15f, 0.70f, 4000.0f, 12.0f, 0.55f, (i - 1.5f) * 0.5f, 0.45f);
+            p.decks[(size_t) i] = i == 1
+                ? withLfo (d, (int) LfoTarget::Pitch, 0.07f, false, 0, 0.25f, (int) LfoWave::Sine)
+                : d;
+        }
+        return p;
+    }(),
+    // 3. Piano Drift — stivhetsinharmonisitet 2.001, 3.004, 5.012 + grunntone, svak detune
+    [] {
+        Preset p; p.name = "Piano Drift"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 2.001f, 3.004f, 5.012f };
+        const float cents[4] = { 0.0f, 3.0f, -2.0f, 5.0f };
+        for (int i = 0; i < 4; ++i)
+            p.decks[(size_t) i] = makeDeck (ratios[i], cents[i], 0.40f, 0.50f, 6000.0f, 6.0f, 0.6f, (i - 1.5f) * 0.45f, 0.35f);
+        return p;
+    }(),
+    // 4. Membrane — tromme/membran 1, 1.59, 2.14, 2.30, tung og lyrisk
+    [] {
+        Preset p; p.name = "Membrane"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.59f, 2.14f, 2.30f };
+        for (int i = 0; i < 4; ++i)
+            p.decks[(size_t) i] = makeDeck (ratios[i], 0.0f, 0.80f, 0.65f, 2500.0f, 5.0f, 0.7f, (i - 1.5f) * 0.5f, 0.4f);
+        return p;
+    }(),
+    // 5. Vowel — formant: pitchforhold inn i formantregioner, smal båndpass, bred Q-kontroll
+    [] {
+        Preset p; p.name = "Vowel"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 2.9f, 4.2f, 6.1f };
+        const float bpOff[4]  = { 1.0f, 1.0f, 1.0f, 1.0f };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto d = makeDeck (ratios[i], 0.0f, 0.30f, 0.60f, 3000.0f, 1.5f, 0.6f, (i - 1.5f) * 0.5f, 0.3f);
+            d.bpOff = bpOff[i];
+            p.decks[(size_t) i] = i == 2
+                ? withLfo (d, (int) LfoTarget::Damping, 0.13f, false, 0, 0.35f, (int) LfoWave::Triangle)
+                : d;
+        }
+        return p;
+    }(),
+    // 6. Golden Drift — gylne snitt ~1.618 og varianter, langsom detune, svevende
+    [] {
+        Preset p; p.name = "Golden Drift"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.618f, 2.618f, 0.618f };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto d = makeDeck (ratios[i], 0.0f, 1.20f, 0.60f, 7000.0f, 5.0f, 0.55f, (i - 1.5f) * 0.5f, 0.3f);
+            p.decks[(size_t) i] = withLfo (d, (int) LfoTarget::Pitch, 0.05f, false, 0, 0.4f, (int) LfoWave::Sine, (float) i / 4.0f);
+        }
+        return p;
+    }(),
+    // 7. Shimmer Octaves — to decker 1x, én 2x, én 0.5x, langsom volum-LFO, middels feedback
+    [] {
+        Preset p; p.name = "Shimmer Octaves"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.0f, 2.0f, 0.5f };
+        const float pans[4]   = { -0.6f, 0.6f, -0.3f, 0.3f };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto d = makeDeck (ratios[i], 0.0f, 1.50f, 0.60f, 10000.0f, 3.0f, 0.6f, pans[i], 0.2f);
+            p.decks[(size_t) i] = i < 2
+                ? withLfo (d, (int) LfoTarget::Volume, 0.05f, true, (int) LfoDiv::Q, 0.5f, (int) LfoWave::Sine, (float) i * 0.5f)
+                : d;
+        }
+        return p;
+    }(),
+    // 8. Górecki Canon — kanon-sky: 1x/2x, looplengder 1..4 s, høy gain, detune ±5 cent,
+    //    svært langsomme volum-LFO-er med tilfeldig fase
+    [] {
+        Preset p; p.name = "Górecki Canon"; p.numActive = 4;
+        const float ratios[4] = { 1.0f, 1.0f, 2.0f, 2.0f };
+        const float loops[4]  = { 1.0f, 2.0f, 3.0f, 4.0f };
+        const float cents[4]  = { -5.0f, 5.0f, -5.0f, 5.0f };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto d = makeDeck (ratios[i], cents[i], loops[i], 0.85f, 3500.0f, 4.0f, 0.55f, (i - 1.5f) * 0.55f, 0.35f);
+            p.decks[(size_t) i] = withLfo (d, (int) LfoTarget::Volume, 0.02f, true, (int) LfoDiv::Q, 0.4f, (int) LfoWave::Sine, -1.0f);
+        }
+        return p;
+    }(),
+} };
+
+const juce::StringArray kPresetNames = [] {
+    juce::StringArray names;
+    for (const auto& p : kFactoryPresets)
+        names.add (p.name);
+    return names;
+}();
+
+} // namespace tr

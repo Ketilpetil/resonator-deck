@@ -1,0 +1,294 @@
+//==============================================================================
+// resonator_tests — headless tester for tr::ResonatorEngine (ingen GUI):
+//   1. Enhetstester: pitchforhold (varispeed), stabilitet ved høy feedback,
+//      klikkfrihet ved hodemøte (kryssfade), NaN-sjekk, preset-last.
+//   2. CPU-benchmark: 8 aktive decker ved 96 kHz, 10 s audio, blokk 512.
+//   3. Hørbar test: rendrer ResonatorDeck_AudibleTest.wav — impuls + A-moll
+//      arpeggio gjennom alle 8 factory-presetter (5 s hver, 0.5 s pause mellom).
+//
+// Kjør: ./resonator_tests   (skriver WAV ved siden av binæren / i build-mappen)
+//==============================================================================
+#include "../Source/core/ResonatorDeck.h"
+#include "../Source/core/Presets.h"
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+
+using namespace tr;
+
+static int failures = 0;
+static void check (bool ok, const juce::String& what)
+{
+    std::printf ("[%s] %s\n", ok ? "OK  " : "FAIL", what.toRawUTF8());
+    if (! ok) ++failures;
+}
+
+// Render `seconds` av input-funksjonen gjennom engine med gitte parametre.
+static void render (ResonatorEngine& eng, double sr, double seconds,
+                    const DeckParams* targets, const GlobalParams& g,
+                    juce::AudioBuffer<float>& out,
+                    std::function<float (double t)> input)
+{
+    const int total = (int) (seconds * sr);
+    out.setSize (2, total);
+    out.clear();
+    juce::AudioBuffer<float> in (2, 512);
+    int pos = 0;
+    while (pos < total)
+    {
+        const int n = juce::jmin (512, total - pos);
+        in.setSize (2, n, false, false, true);
+        for (int i = 0; i < n; ++i)
+        {
+            const float s = input ((pos + i) / sr);
+            in.setSample (0, i, s);
+            in.setSample (1, i, s);
+        }
+        juce::AudioBuffer<float> block (2, n);
+        block.makeCopyOf (in, true);
+        eng.processBlock (in, block, targets, g, false);
+        out.copyFrom (0, pos, block, 0, 0, n);
+        out.copyFrom (1, pos, block, 1, 0, n);
+        pos += n;
+    }
+}
+
+static double countZeroCrossings (const juce::AudioBuffer<float>& b, int ch, int start, int len)
+{
+    int zc = 0;
+    float prev = b.getSample (ch, start);
+    for (int i = start + 1; i < start + len; ++i)
+    {
+        const float s = b.getSample (ch, i);
+        if ((prev < 0.0f && s >= 0.0f) || (prev >= 0.0f && s < 0.0f))
+            ++zc;
+        prev = s;
+    }
+    return zc;
+}
+
+static float maxAbs (const juce::AudioBuffer<float>& b, int start, int len)
+{
+    float m = 0.0f;
+    for (int c = 0; c < b.getNumChannels(); ++c)
+        for (int i = start; i < start + len; ++i)
+            m = juce::jmax (m, std::fabs (b.getSample (c, i)));
+    return m;
+}
+
+static bool hasNaN (const juce::AudioBuffer<float>& b)
+{
+    for (int c = 0; c < b.getNumChannels(); ++c)
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            if (! std::isfinite (b.getSample (c, i)))
+                return true;
+    return false;
+}
+
+//==============================================================================
+int main()
+{
+    juce::AudioBuffer<float> buf;
+
+    // --- 1a. Pitchforhold: 220 Hz sinus inn, ratio 2 -> ~440 Hz ut -----------
+    {
+        ResonatorEngine eng;
+        eng.prepare (48000.0, 512);
+        DeckParams t[ResonatorEngine::kMaxDecks] {};
+        t[0].on = 1.0f; t[0].ratio = 2.0f; t[0].loopSec = 0.5f; t[0].fb = 0.0f;
+        t[0].outGain = 1.0f; t[0].bpOff = 0.0f; // bypass båndpass for ren pitch-måling
+        t[0].age = 0.0f; t[0].wow = 0.0f;        // ingen hiss/flutter i målingen
+        GlobalParams g; g.mix = 1.0f; g.activeDecks = 1;
+        render (eng, 48000.0, 3.0, t, g, buf, [] (double tt) { return (float) std::sin (2.0 * M_PI * 220.0 * tt) * 0.5f; });
+        // loop = 0.5 s -> ved ratio 2 sveiper lesehodet hele loopen hver 0.5 s.
+        // analyser andre sveip (etter at loopen er fylt): samples 26000..47000
+        const double zcOut = countZeroCrossings (buf, 0, 26000, 21000) / (21000.0 / 48000.0) / 2.0;
+        std::printf ("       pitch: in 220 Hz, ut målt ~%.1f Hz\n", zcOut);
+        if (std::getenv ("RESONATOR_DEBUG") != nullptr)
+            for (int w = 0; w < 30; ++w)
+                std::printf ("         vindu %2d (%.2fs): ~%.0f Hz  max=%.3f\n", w, w * 0.1,
+                             countZeroCrossings (buf, 0, w * 4800, 4800) / 0.2,
+                             maxAbs (buf, w * 4800, 4800));
+        check (std::fabs (zcOut - 440.0) < 40.0, "varispeed ratio 2 gir ~2x frekvens (440 Hz)");
+        check (! hasNaN (buf), "ingen NaN ved ratio 2");
+    }
+
+    // --- 1b. Stabilitet ved høy feedback (0.97) + impuls ---------------------
+    {
+        ResonatorEngine eng;
+        eng.prepare (48000.0, 512);
+        DeckParams t[ResonatorEngine::kMaxDecks] {};
+        t[0].on = 1.0f; t[0].ratio = 1.0f; t[0].loopSec = 0.1f; t[0].fb = 0.97f;
+        t[0].outGain = 1.0f; t[0].dampHz = 12000.0f;
+        GlobalParams g; g.mix = 1.0f; g.activeDecks = 1; g.masterDampHz = 18000.0f;
+        render (eng, 48000.0, 5.0, t, g, buf, [] (double tt) { return tt < 0.01 ? 0.9f : 0.0f; });
+        const float m = maxAbs (buf, 48000, 192000);
+        std::printf ("       max |ut| ved fb=0.97: %.3f\n", m);
+        check (! hasNaN (buf), "ingen NaN ved fb=0.97");
+        check (m < 2.0f, "myk begrensning holder signalet bounded ved fb=0.97");
+    }
+
+    // --- 1c. Klikkfrihet ved hodemøte: ratio 4, kort loop, mål største sample-til-sample-hopp
+    {
+        ResonatorEngine eng;
+        eng.prepare (96000.0, 512);
+        DeckParams t[ResonatorEngine::kMaxDecks] {};
+        for (int i = 0; i < 8; ++i)
+        {
+            t[i].on = 1.0f; t[i].ratio = 4.0f; t[i].loopSec = 0.05f; t[i].fb = 0.8f;
+            t[i].outGain = 0.7f; t[i].dampHz = 8000.0f;
+        }
+        GlobalParams g; g.mix = 1.0f; g.activeDecks = 8;
+        render (eng, 96000.0, 2.0, t, g, buf, [] (double tt) { return (float) std::sin (2.0 * M_PI * 330.0 * tt) * 0.4f; });
+        float maxJump = 0.0f;
+        for (int c = 0; c < 2; ++c)
+            for (int i = 1; i < buf.getNumSamples(); ++i)
+                maxJump = juce::jmax (maxJump, std::fabs (buf.getSample (c, i) - buf.getSample (c, i - 1)));
+        std::printf ("       max sample-til-sample-hopp ved ratio 4x8 decks: %.3f\n", maxJump);
+        check (maxJump < 0.9f, "kryssfadesone gir klikkfri hodemøte (max hopp < 0.9)");
+        check (! hasNaN (buf), "ingen NaN ved 8 decker ratio 4");
+    }
+
+    // --- 1d. Presetter laster og er konsistente --------------------------------
+    {
+        check ((int) kFactoryPresets.size() == 8, "8 factory-presetter definert");
+        bool allNamed = true;
+        for (const auto& p : kFactoryPresets)
+            allNamed = allNamed && p.name.isNotEmpty() && p.numActive >= 1 && p.numActive <= 8;
+        check (allNamed, "alle presetter har navn og gyldig antall aktive decks");
+        // Górecki: looplengder 1..4 s
+        const auto& gcanon = kFactoryPresets[7];
+        check (std::fabs (gcanon.decks[0].loopSec - 1.0f) < 1e-3 && std::fabs (gcanon.decks[3].loopSec - 4.0f) < 1e-3,
+               "Górecki Canon har looplengder 1..4 s");
+    }
+
+    // --- 2. CPU-benchmark: 8 decker @ 96 kHz ----------------------------------
+    {
+        const double sr = 96000.0;
+        ResonatorEngine eng;
+        eng.prepare (sr, 512);
+        DeckParams t[ResonatorEngine::kMaxDecks];
+        for (int i = 0; i < 8; ++i)
+        {
+            t[i].on = 1.0f;
+            t[i].ratio = 1.0f + 0.3f * i;      // 1.0 .. 3.1
+            t[i].loopSec = 0.05f + 1.0f * i;    // spredte looplengder
+            t[i].fb = 0.6f + 0.04f * i;
+            t[i].lfoTarget = (int) LfoTarget::Volume;
+            t[i].lfoRate = 0.1f + 0.05f * i;
+            t[i].lfoDepth = 0.5f;
+            t[i].wow = 0.3f;
+            t[i].age = 0.5f;
+        }
+        GlobalParams g; g.mix = 1.0f; g.activeDecks = 8; g.bpm = 120.0;
+
+        juce::AudioBuffer<float> in (2, 512), out (2, 512);
+        // warmup
+        for (int k = 0; k < 20; ++k)
+        {
+            for (int i = 0; i < 512; ++i) { in.setSample (0, i, 0.3f); in.setSample (1, i, 0.3f); }
+            eng.processBlock (in, out, t, g, false);
+        }
+        const int blocks = (int) (10.0 * sr / 512); // 10 s
+        const auto t0 = std::chrono::high_resolution_clock::now();
+        for (int k = 0; k < blocks; ++k)
+        {
+            for (int i = 0; i < 512; ++i)
+            {
+                const float s = (float) std::sin (2.0 * M_PI * 220.0 * (k * 512 + i) / sr) * 0.4f;
+                in.setSample (0, i, s); in.setSample (1, i, s);
+            }
+            eng.processBlock (in, out, t, g, k == 100); // én note-on midt i
+        }
+        const auto t1 = std::chrono::high_resolution_clock::now();
+        const double ms = std::chrono::duration<double, std::milli> (t1 - t0).count();
+        const double audioSec = 10.0;
+        const double cpuPct = ms / 1000.0 / audioSec * 100.0;
+        std::printf ("       CPU-bench: 8 decker @ 96 kHz, 10 s audio på %.1f ms -> %.2f %% av realtime\n", ms, cpuPct);
+        check (cpuPct < 50.0, "CPU < 50 % ved 8 decker @ 96 kHz");
+        check (! hasNaN (out), "ingen NaN etter bench");
+    }
+
+    // --- 3. Hørbar test: rendrer WAV med alle 8 presetter ---------------------
+    {
+        const double sr = 48000.0;
+        ResonatorEngine eng;
+        eng.prepare (sr, 512);
+
+        const double segSec = 5.0, gapSec = 0.5;
+        const int total = (int) ((segSec + gapSec) * sr * kFactoryPresets.size());
+        juce::AudioBuffer<float> out (2, total);
+        out.clear();
+
+        // input: impuls + A-moll arpeggio (A3 C4 E4 A4) som myke sinustoner
+        auto input = [&] (double tt) -> float
+        {
+            static const double freqs[4] = { 220.0, 261.63, 329.63, 440.0 };
+            if (tt < 0.02) return 0.9f; // impuls ved start av hver preset-segment
+            const double local = std::fmod (tt, segSec);
+            const int note = (int) (local / 0.5) % 4;
+            const double ph = local * freqs[note];
+            return (float) (std::sin (2.0 * M_PI * ph) * 0.35 * std::exp (-local * 0.4));
+        };
+
+        int pos = 0;
+        for (size_t pi = 0; pi < kFactoryPresets.size(); ++pi)
+        {
+            const auto& preset = kFactoryPresets[pi];
+            DeckParams t[ResonatorEngine::kMaxDecks];
+            for (int i = 0; i < ResonatorEngine::kMaxDecks; ++i)
+                t[i] = preset.decks[(size_t) i];
+            GlobalParams g; g.mix = 1.0f; g.activeDecks = preset.numActive; g.bpm = 100.0;
+
+            const int segN = (int) (segSec * sr);
+            juce::AudioBuffer<float> seg (2, segN);
+            int p2 = 0;
+            while (p2 < segN)
+            {
+                const int n = juce::jmin (512, segN - p2);
+                juce::AudioBuffer<float> in (2, n), block (2, n);
+                for (int i = 0; i < n; ++i)
+                {
+                    const float s = input ((p2 + i) / sr);
+                    in.setSample (0, i, s); in.setSample (1, i, s);
+                }
+                eng.processBlock (in, block, t, g, p2 == 0);
+                seg.copyFrom (0, p2, block, 0, 0, n);
+                seg.copyFrom (1, p2, block, 1, 0, n);
+                p2 += n;
+            }
+            out.copyFrom (0, pos, seg, 0, 0, segN);
+            out.copyFrom (1, pos, seg, 1, 0, segN);
+            std::printf ("       rendret preset %zu/8: %s\n", pi + 1, preset.name.toRawUTF8());
+            pos += (int) ((segSec + gapSec) * sr);
+            eng.reset();
+        }
+
+        // skriv 16-bit WAV
+        juce::WavAudioFormat wav;
+        auto file = juce::File::getCurrentWorkingDirectory().getChildFile ("ResonatorDeck_AudibleTest.wav");
+        auto opts = juce::AudioFormatWriterOptions()
+                        .withSampleRate (sr)
+                        .withChannelLayout (juce::AudioChannelSet::stereo())
+                        .withBitsPerSample (16);
+        std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+        if (auto writer = wav.createWriterFor (stream, opts))
+        {
+            writer->writeFromAudioSampleBuffer (out, 0, out.getNumSamples());
+            std::printf ("       hørbar test skrevet: %s (%d samples @ %.0f Hz)\n",
+                         file.getFullPathName().toRawUTF8(), out.getNumSamples(), sr);
+            check (file.existsAsFile() && file.getSize() > 10000, "audibel test-WAV skrevet");
+        }
+        else
+        {
+            check (false, "kunne ikke skrive WAV");
+        }
+        check (! hasNaN (out), "ingen NaN i hørbar test");
+    }
+
+    std::printf ("\n%s (%d feil)\n", failures == 0 ? "ALLE TESTER OK" : "TESTER FEILET", failures);
+    return failures == 0 ? 0 : 1;
+}
