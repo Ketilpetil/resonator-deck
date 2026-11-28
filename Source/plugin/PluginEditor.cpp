@@ -116,7 +116,7 @@ public:
         pitchSlider = &editor.addRotary (*this, pf + "ratio", "PITCH"); // egen pitch-knob på raden
         pitchSlider->addListener (this);
         editor.addToggle (*this, pf + "snapsemi", "SNAP", theme::amberHot);
-        editor.addToggle (*this, pf + "polinv", "POL", theme::brick);   // fasevending per deck
+        editor.addToggle (*this, pf + "polinv", juce::String::fromUTF8 ("\xC3\x98"), theme::brick); // Ø = fasevending per deck
         editor.addRotary (*this, pf + "cents",  "CENT");
         editor.addRotary (*this, pf + "bpoff",  "BP x");
         editor.addRotary (*this, pf + "loop",   "LOOP");
@@ -303,7 +303,7 @@ ResonatorDeckEditor::ResonatorDeckEditor (ResonatorDeckAudioProcessor& p)
     // fasevender alle decks (individuell POL per rad)
     addAndMakeVisible (btnInvAll);
     theme::styleToggle (btnInvAll, theme::brick);
-    btnInvAll.setTooltip ("Flip polarity (phase invert) on ALL decks");
+    btnInvAll.setTooltip ("Flip polarity (phase invert, " + juce::String::fromUTF8 ("\xC3\x98") + ") on ALL decks");
     btnInvAll.onClick = [this]
     {
         for (int d = 0; d < kMaxDecks; ++d)
